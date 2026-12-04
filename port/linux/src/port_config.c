@@ -22,6 +22,7 @@ it did before the console had the file.
 
 #include "platform.h"
 #include "port_config.h"
+#include "campaign_subtitles.h"
 #include "halo_port_limits.h"
 #include "halo_console_features.h" /* HALO_DELTA_PEER_IDENTITY */
 #include "posix.h"
@@ -1109,6 +1110,10 @@ static const struct config_setting config_settings[] =
 	{ "audio.device", _config_string, "\"default\"", "HALO_AUDIO_DEVICE", _environment_value, _platform_desktop,
 		"The sound output, by its system name. Audio Setup lists them.\n"
 		"\"default\" follows the system's output." },
+#ifdef HALO_CAMPAIGN_SUBTITLES
+	{ "audio.subtitle_language", _config_string, "\"off\"", NULL, _environment_value, _platform_desktop,
+		"Campaign subtitles. Choose an installed language in Audio settings, or \"off\". See docs/subtitles.md." },
+#endif
 	{ "audio.channels", _config_string, "\"auto\"", "HALO_AUDIO_CHANNELS", _environment_value, _platform_desktop,
 		"\"stereo\", \"5.1\" or \"7.1\". Surround works like the Xbox's Dolby\n"
 		"Digital. \"auto\" picks 5.1 or 7.1 when the sound device has 6 or 8\n"

@@ -415,6 +415,9 @@ static int posix_font(int font)
 {
 	switch (font)
 	{
+#ifdef HALO_CAMPAIGN_SUBTITLES
+	case UI_FONT_SUBTITLE: return POSIX_UI_FONT_SUBTITLE;
+#endif
 	case UI_FONT_BOLD: return POSIX_UI_FONT_BOLD;
 	case UI_FONT_MENU: return POSIX_UI_FONT_MENU;
 	case UI_FONT_MENU_SMALL: return POSIX_UI_FONT_MENU_SMALL;
@@ -479,6 +482,49 @@ static int font_face(int font, float *size, float *y)
 
 static void forget_glyphs(void);
 
+#ifdef HALO_CAMPAIGN_SUBTITLES
+void ui_overlay_subtitle_font(const char *folder, const char *language)
+{
+	char path[1200];
+	const char *variant = !strcmp(language, "ja") ? "JP" : !strcmp(language, "ko") ? "KR" :
+		!strcmp(language, "zh-cn") ? "SC" : !strcmp(language, "zh-tw") ? "TC" : NULL;
+
+	posix_ui_font_use_file(POSIX_UI_FONT_SUBTITLE, NULL);
+	forget_glyphs();
+	if (!variant)
+		return;
+	snprintf(path, sizeof(path), "%s/NotoSans%s-Regular.otf", folder, variant);
+	if (posix_ui_font_use_file(POSIX_UI_FONT_SUBTITLE, path))
+		return;
+#if defined(__APPLE__)
+	const char *system = !strcmp(variant, "JP") ? "/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc" :
+		!strcmp(variant, "KR") ? "/System/Library/Fonts/AppleSDGothicNeo.ttc" :
+		!strcmp(variant, "SC") ? "/System/Library/Fonts/Hiragino Sans GB.ttc" :
+		"/System/Library/Fonts/STHeiti Medium.ttc";
+	if (posix_ui_font_use_file(POSIX_UI_FONT_SUBTITLE, system))
+		return;
+#elif defined(_WIN32)
+	const char *windows = getenv("WINDIR");
+	const char *file = !strcmp(variant, "JP") ? "meiryo.ttc" :
+		!strcmp(variant, "KR") ? "malgun.ttf" :
+		!strcmp(variant, "SC") ? "msyh.ttc" : "msjh.ttc";
+	if (windows && snprintf(path, sizeof(path), "%s/Fonts/%s", windows, file) < (int)sizeof(path) &&
+		posix_ui_font_use_file(POSIX_UI_FONT_SUBTITLE, path))
+		return;
+#else
+	static const char *const directories[] = { "/usr/share/fonts/opentype/noto", "/usr/share/fonts/noto-cjk",
+		"/usr/local/share/fonts", "/usr/share/fonts/google-noto-cjk" };
+	for (unsigned i = 0; i < sizeof(directories) / sizeof(directories[0]); ++i)
+	{
+		snprintf(path, sizeof(path), "%s/NotoSans%s-Regular.otf", directories[i], variant);
+		if (posix_ui_font_use_file(POSIX_UI_FONT_SUBTITLE, path))
+			return;
+	}
+#endif
+	platform_log("Subtitles: place NotoSans%s-Regular.otf in %s for %s glyphs", variant, folder, language);
+}
+#endif
+
 /* the menus' faces from the player's font files (display.high_res_font,
 display.high_res_font_large: text_hires.c), read again when the settings
 change; the glyphs drawn before go */
@@ -511,6 +557,11 @@ static void player_fonts_check(void)
 (players' names), which Noto Sans Bold draws */
 static int glyph_font(int font, unsigned int codepoint)
 {
+#ifdef HALO_CAMPAIGN_SUBTITLES
+	if (font == POSIX_UI_FONT_SUBTITLE)
+		return !posix_ui_font_has(POSIX_UI_FONT_REGULAR, codepoint) &&
+			posix_ui_font_has(font, codepoint) ? font : POSIX_UI_FONT_REGULAR;
+#endif
 	player_fonts_check();
 	if ((font == POSIX_UI_FONT_MENU || font == POSIX_UI_FONT_MENU_SMALL || font == POSIX_UI_FONT_TITLE ||
 		font == POSIX_UI_FONT_TITLE_CYBORG) &&
@@ -1952,7 +2003,12 @@ static void lay_out_text(int index, float scale, float origin_x, float origin_y,
 	float ascent, descent, pen_x, pen_y, width;
 	unsigned int codepoint, previous = 0;
 
-	if (pixel_size < 4 || !posix_ui_font_metrics(font, (float)pixel_size, &ascent, &descent))
+	int metrics_font = font;
+#ifdef HALO_CAMPAIGN_SUBTITLES
+	if (font == POSIX_UI_FONT_SUBTITLE)
+		metrics_font = POSIX_UI_FONT_REGULAR;
+#endif
+	if (pixel_size < 4 || !posix_ui_font_metrics(metrics_font, (float)pixel_size, &ascent, &descent))
 		return;
 	int previous_font = -1;
 

@@ -358,6 +358,9 @@ symbols in this file:
 #include "debug_keys.h"
 #include "scenario.h"
 #include "scenario/scenario_definitions.h"
+#ifdef HALO_GAME_BROWSER
+#include "campaign_subtitles.h"
+#endif
 #include "cache/cache_files.h"
 #include "cache/predicted_resources.h"
 #include "bitmaps/bitmap_group.h"
@@ -4412,6 +4415,13 @@ static void main_game_render(
 	lock_global_random_seed();
 	MAIN_STAGE("render: collision_log_continue_period");
 	collision_log_continue_period(TRUE);
+#ifdef HALO_CAMPAIGN_SUBTITLES
+	{
+		const struct scenario *scenario = global_scenario_try_and_get();
+		campaign_subtitles_update(scenario && scenario->type == _scenario_type_solo &&
+			main_get_current_solo_level() != NONE && !CACHE_FILE_TAGS_ARE_CE() && (local_player_count() <= 1 || cinematic_in_progress()));
+	}
+#endif
 	MAIN_STAGE("render: sound_render");
 	HALO_PERF_BEGIN(_halo_perf_sound);
 	HALO_PERF_BEGIN(_halo_perf_render_sound);
@@ -4519,6 +4529,9 @@ static void main_game_render(
 		screenshot_render(global_screenshot_count.windows);
 	}
 
+#ifdef HALO_CAMPAIGN_SUBTITLES
+	campaign_subtitles_draw();
+#endif
 	MAIN_STAGE("render: collision_log_end_period");
 	collision_log_end_period();
 	MAIN_STAGE("render: unlock_global_random_seed");

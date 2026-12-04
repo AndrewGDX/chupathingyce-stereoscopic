@@ -46,3 +46,6 @@ port/android/keystore.properties
 # User-supplied Halo 1 MCC maps and resources
 mcc_maps/
 maps_mcc/
+
+# User-supplied campaign subtitle exports and fonts
+/subtitles/

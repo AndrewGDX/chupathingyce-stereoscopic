@@ -241,6 +241,9 @@ symbols in this file:
 #include "render/render_debug.h"
 #include "scenario/scenario.h"
 #include "tag_files/tag_files.h"
+#ifdef HALO_GAME_BROWSER
+#include "campaign_subtitles.h"
+#endif
 #include "opensauce.h" /* port: port/linux/game/opensauce_map.c */
 
 #include <math.h>
@@ -837,6 +840,10 @@ void sound_enable(
 	boolean enabled)
 {
 	sound_manager_globals.enabled = enabled;
+#ifdef HALO_CAMPAIGN_SUBTITLES
+	if (!enabled)
+		campaign_subtitles_clear();
+#endif
 
 	return;
 }
@@ -2091,6 +2098,9 @@ static void channel_stop(
 {
 	struct sound_channel_datum *channel = channel_get(channel_index);
 
+#ifdef HALO_CAMPAIGN_SUBTITLES
+	campaign_subtitles_stop(channel_index);
+#endif
 	if (channel->queued_permutation)
 	{
 		sound_cache_sound_finished(channel->queued_permutation);
@@ -2458,6 +2468,9 @@ static void update_channel_for_impulse_sound(
 		definition->one_gain_modifier,
 		scale);
 
+#ifdef HALO_CAMPAIGN_SUBTITLES
+	boolean starting = sound->playing_channel_index == NONE;
+#endif
 	if (sound->playing_channel_index == NONE)
 	{
 		struct platform_sound_channel_properties properties;
@@ -2551,12 +2564,36 @@ static void update_channel_for_impulse_sound(
 
 	sound_manager_globals.platform_definition->channel_update(channel_index);
 
+#ifdef HALO_CAMPAIGN_SUBTITLES
+	/* The hardware voice was acquired and the selected permutation submitted.
+	   Chained packets keep the caption on this channel until it stops. */
+	if (starting && campaign_subtitles_enabled() &&
+		sound_manager_globals.platform_definition->get_channel_state(channel_index) >= _sound_channel_playing)
+	{
+		short sound_class = definition->sound_class;
+		const char *path = tag_get_name(sound->definition_index);
+
+		if (sound_class == _sound_class_unit_dialog || sound_class == _sound_class_scripted_dialog_to_player ||
+			sound_class == _sound_class_scripted_dialog_to_other ||
+			sound_class == _sound_class_scripted_dialog_force_unspatialized ||
+			(path && !strncmp(path, "sound\\dialog\\", 13)))
+		{
+			const struct sound_pitch_range *range = TAG_BLOCK_GET_ELEMENT(
+				&definition->pitch_ranges, sound->pitch_range_index, struct sound_pitch_range);
+			campaign_subtitles_start(channel_index, path,
+				definition->pitch_ranges.count == 1 && range->actual_permutation_count == 1);
+		}
+	}
+#endif
 	return;
 }
 
 void sound_stop_all(
 	void)
 {
+#ifdef HALO_CAMPAIGN_SUBTITLES
+	campaign_subtitles_clear();
+#endif
 	if (sound_manager_globals.initialized)
 	{
 		long sound_index = data_next_index(sound_data, NONE);
