@@ -519,10 +519,15 @@ static const struct config_setting config_settings[] =
 		"builds. Nothing is drawn and nothing is sent; off by default." },
 	{ "display.anti_aliasing", _config_string, DEFAULT_ANTI_ALIASING, "HALO_ANTI_ALIASING", _environment_value,
 		_platform_all,
+#if defined(__APPLE__) && !defined(HALO_IOS)
+		"Smooth jagged edges: \"off\", \"fxaa\", \"smaa\", \"ssaa2x\", \"fsr\",\n"
+		"\"ssaa2x_fsr\", \"msaa2x\", \"msaa4x\" or \"msaa8x\". The default is \"msaa2x\"." },
+#else
 		"Smooth jagged edges: \"off\", \"fxaa\", \"smaa\", \"ssaa2x\", \"msaa2x\",\n"
 		"\"msaa4x\" or \"msaa8x\". Android has \"off\", \"fxaa\", \"msaa2x\" and\n"
 		"\"msaa4x\". The default is \"msaa2x\" on 64-bit computers. It is \"off\"\n"
 		"on 32-bit computers and Android." },
+#endif
 	{ "display.hdr", _config_boolean, "false", "HALO_HDR", _environment_value, _platform_desktop,
 		"Draw the 3D view into a floating-point back buffer, which keeps what\n"
 		"the game's additive effects (explosions, plasma, lights, the sun's\n"
@@ -5933,7 +5938,11 @@ static const struct
 	{ "delta.confirm_button", { "bottom", "right", NULL }, "\"bottom\"" },
 	{ "display.resolution_scaling", { "native", "original", NULL }, "\"native\"" },
 	{ "display.vrr", { "off", "on", "auto", NULL }, "\"off\"" },
-	{ "display.anti_aliasing", { "off", "fxaa", "smaa", "ssaa2x", "msaa2x", "msaa4x", "msaa8x", NULL }, NULL },
+	{ "display.anti_aliasing", { "off", "fxaa", "smaa", "ssaa2x", "msaa2x", "msaa4x", "msaa8x",
+#if defined(__APPLE__) && !defined(HALO_IOS)
+		"fsr", "ssaa2x_fsr",
+#endif
+		NULL }, NULL },
 	{ "display.hdr_tone_mapping", { "neutral", "aces", "reinhard", NULL }, "\"neutral\"" },
 	{ "display.ray_tracing", { "off", "shadows", "ao", "gi", NULL }, "\"off\"" },
 	{ "display.ray_tracing_quality", { "auto", "low", "medium", "high", NULL }, "\"auto\"" },

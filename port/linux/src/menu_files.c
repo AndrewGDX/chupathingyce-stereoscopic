@@ -394,7 +394,7 @@ the Chupathingy menus without the desktop's extras, and each of them has a
 name of its own too (HALO_CONSOLE_MENU_PLATFORM: halo_console_features.h) */
 static int platform_name_here(const char *name, size_t length, int *known)
 {
-	static const char *const names[] = { "desktop", "android", "switch", "console", "x360", "wiiu" };
+	static const char *const names[] = { "desktop", "macos", "desktop_other", "android", "switch", "console", "x360", "wiiu" };
 	const char *here[2] = { NULL, NULL };
 	size_t index;
 
@@ -407,6 +407,11 @@ static int platform_name_here(const char *name, size_t length, int *known)
 	here[1] = HALO_CONSOLE_MENU_PLATFORM;
 #else
 	here[0] = "desktop";
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	here[1] = "macos";
+#else
+	here[1] = "desktop_other";
+#endif
 #endif
 	*known = 0;
 	for (index = 0; index < sizeof(names) / sizeof(names[0]); index++)
@@ -448,7 +453,7 @@ static int for_this_platform(struct reader *reader, const XML_Char **attributes)
 						here = 1;
 					if (!known)
 					{
-						reader_error(reader, "platform=\"%s\": %.*s is not desktop, android, switch, console, x360 or wiiu",
+						reader_error(reader, "platform=\"%s\": %.*s is not a menu platform",
 							platform, (int)length, name);
 						return 1;
 					}

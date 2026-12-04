@@ -356,8 +356,12 @@ static const char ppgl_gbuffer_source[] =
 	"layout(location = 2) out vec4 out_normals_index;\n"
 	"void main()\n"
 	"{\n"
-	"\tfloat d = texelFetch(depth_texture, ivec2(gl_FragCoord.xy), 0).r;\n"
 	"\tvec2 uv = gl_FragCoord.xy / size.xy;\n"
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	"\tfloat d = textureLod(depth_texture, uv, 0.0).r;\n"
+#else
+	"\tfloat d = texelFetch(depth_texture, ivec2(gl_FragCoord.xy), 0).r;\n"
+#endif
 	"\tvec2 ndc = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);\n"
 	"\tfloat z_ndc = d * 2.0 - 1.0;\n"
 	"\tfloat n = clip.x, f = clip.y;\n"
@@ -678,13 +682,26 @@ static void ppgl_gbuffer_make(void)
 	struct render_target_entry *depth;
 	float clip_from_world[16], world_from_clip[16], previous[16], clip[4], size[4];
 	int row, column;
+	BOOL scene_depth = FALSE;
 
 	if (ppgl.gbuffer_serial == ppgl.frame.frame_serial)
 		return;
 	ppgl.gbuffer_serial = ppgl.frame.frame_serial;
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	/* A stage after the HUD still reads the depth from the scene pass. */
+	if (fsr_composition)
+	{
+		fsr_scene = TRUE;
+		scene_depth = TRUE;
+	}
+#endif
 	depth = render_target_get(&device.depth_buffer);
-	if (!depth || !depth->target.depth || depth->target.gl_width != ppgl.width ||
-		depth->target.gl_height != ppgl.height)
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	if (scene_depth)
+		fsr_scene = FALSE;
+#endif
+	if (!depth || !depth->target.depth ||
+		(!scene_depth && (depth->target.gl_width != ppgl.width || depth->target.gl_height != ppgl.height)))
 	{
 		ppgl_log_once(0, "the depth buffer is not the back buffer's size: the G-buffer is left empty");
 		glBindFramebuffer(GL_FRAMEBUFFER, ppgl.gbuffer_framebuffer);

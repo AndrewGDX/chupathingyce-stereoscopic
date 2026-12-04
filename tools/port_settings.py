@@ -76,7 +76,7 @@ SCREENS = {
         # Resolution's, port/linux/game/menu_functions.c showing the one the
         # display mode chosen uses; Android's resolution and anti-aliasing in
         # the desktop's; the consoles' frame rate in the others')
-        "same_place": ["display.window_size", "resolution_android", "anti_aliasing_android", "max_fps_console"],
+        "same_place": ["display.window_size", "resolution_android", "anti_aliasing_macos", "anti_aliasing_android", "max_fps_console"],
         "rows": [
             ("DISPLAY MODE:", "display.mode",
              [("FULLSCREEN", "fullscreen"), ("BORDERLESS", "borderless"), ("WINDOWED", "windowed")],
@@ -125,7 +125,13 @@ SCREENS = {
              [("OFF", "off"), ("FXAA", "fxaa"), ("SMAA", "smaa"), ("SSAA 2X", "ssaa2x"), ("MSAA 2X", "msaa2x"),
               ("MSAA 4X", "msaa4x"), ("MSAA 8X", "msaa8x")],
              "Smooth jagged edges.",
-             "desktop"),
+             "desktop_other"),
+            ("ANTI-ALIASING:", "display.anti_aliasing",
+             [("OFF", "off"), ("FXAA", "fxaa"), ("SMAA", "smaa"), ("SSAA 2X", "ssaa2x"),
+              ("FSR", "fsr"), ("SSAA 2X + FSR", "ssaa2x_fsr"), ("MSAA 2X", "msaa2x"),
+              ("MSAA 4X", "msaa4x"), ("MSAA 8X", "msaa8x")],
+             "FSR upscales and sharpens the scene.\nSSAA 2X + FSR supersamples before FSR.",
+             "macos", "anti_aliasing_macos"),
             ("ANTI-ALIASING:", "display.anti_aliasing",
              [("OFF", "off"), ("FXAA", "fxaa"), ("MSAA 2X", "msaa2x"), ("MSAA 4X", "msaa4x")],
              "Smooth jagged edges.",

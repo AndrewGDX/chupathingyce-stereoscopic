@@ -60,6 +60,8 @@ MENU_LIST = MENU_ASSETS / "menus.json"
 SMAA_ASSETS = Path("port/third_party/smaa")
 SMAA_FILES = (("SMAA.hlsl", "xgpu_smaa_shader"), ("area_tex.zlib", "xgpu_smaa_area_texture"),
               ("search_tex.zlib", "xgpu_smaa_search_texture"))
+FSR1_ASSETS = Path("port/third_party/fsr1")
+FSR1_HEADERS = (("ffx_a.h", "xgpu_fsr1_common"), ("ffx_fsr1.h", "xgpu_fsr1_shader"))
 # the stock maps' shader key list (port/linux/src/xgpu_shader_keys.c; made
 # by tools/shader_keys.py)
 SHADER_KEYS_FILE = Path("port/assets/shaders/stock.keys")
@@ -190,6 +192,7 @@ def hud_asset_inputs() -> List[Path]:
     return [*inputs, *(folder / f"{asset['name']}.png" for folder, asset, _ in textures()),
             *(FONT_ASSETS / name for name in font_files()), *(MENU_ASSETS / name for name in menu_files()),
             *(SMAA_ASSETS / name for name, _ in smaa_files()),
+            *(FSR1_ASSETS / name for name, _ in FSR1_HEADERS),
             *([LOADING_PICTURE_FILE] if (ROOT / LOADING_PICTURE_FILE).is_file() else []),
             *([SHADER_KEYS_FILE] if (ROOT / SHADER_KEYS_FILE).is_file() else [])]
 
@@ -525,6 +528,12 @@ def main() -> None:
         lines.append("};")
         lines.append(f"const unsigned long {symbol}_size = {len(data)};")
     lines.append("")
+    lines.append("#endif")
+    lines.append("#if defined(__APPLE__) && !defined(HALO_IOS)")
+    for name, symbol in FSR1_HEADERS:
+        lines.append(f"const unsigned int {symbol}[] = {{")
+        lines.extend(words((ROOT / FSR1_ASSETS / name).read_bytes() + b"\n\0"))
+        lines.append("};")
     lines.append("#endif")
     # Chupathingy's loading picture (loading_picture.c), of size 0 if the
     # checkout does not have it

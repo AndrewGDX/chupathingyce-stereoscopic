@@ -641,6 +641,9 @@ struct bg_target
 	BOOL readable;
 	/* its kind, for the pipelines' list (bg_target_kinds) */
 	unsigned char kind;
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	BOOL fsr_owned;
+#endif
 #ifdef HALO_STEREOSCOPY
 	unsigned char eye;
 #endif
@@ -813,6 +816,13 @@ static struct
 	unsigned long anti_alias_width, anti_alias_height;
 	BOOL anti_alias_wide;
 	bgfx_texture_handle_t anti_alias_area, anti_alias_search;
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	bgfx_program_handle_t fsr_programs[NUMBER_OF_FSR_PASSES];
+	bgfx_uniform_handle_t fsr_uniforms[3];
+	bgfx_frame_buffer_handle_t fsr_targets[NUMBER_OF_FSR_TARGETS];
+	int fsr_size[NUMBER_OF_FSR_TARGETS][2];
+	BOOL fsr_tried, fsr_ready, fsr_wide;
+#endif
 	/* a player's screenshot taken from the back buffer (bg_capture's
 	readback), as the HDR10 window cannot be read as 8 bits */
 	BOOL capture_for_shot;
@@ -3255,12 +3265,21 @@ after draws, when the viewport moves (the hardware viewport must be
 Direct3D's, since the vertex shaders compute their positions in it), and
 after a draw of the renderer's own (bg_composite_copy). */
 
+static int bg_scene_view_limit(void)
+{
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	if (fsr_scene)
+		return BG_MAXIMUM_VIEWS - FSR_MAX_DRAWS;
+#endif
+	return BG_MAXIMUM_VIEWS;
+}
+
 static void bg_view_set(bgfx_frame_buffer_handle_t framebuffer, const unsigned short rect[4], BOOL new_view)
 {
 	if (bg.view_used && (new_view || framebuffer.idx != bg.view_framebuffer.idx ||
 		memcmp(rect, bg.view_rect, sizeof(bg.view_rect))))
 	{
-		if (bg.view + 2 + BG_CAPTURE_VIEWS < BG_MAXIMUM_VIEWS)
+		if (bg.view + 2 + BG_CAPTURE_VIEWS < bg_scene_view_limit())
 			bg.view++;
 		else
 			bg_log_once("more views than a frame has");
@@ -3393,8 +3412,7 @@ static struct bg_target *bg_target_get(const D3DSurface *surface)
 	render_target_scale), and the shadow maps at display.shadow_resolution's */
 	if (width == (unsigned long)halo_screen_width() && height == SCREEN_HEIGHT)
 	{
-		scale[0] = screen_scale[0];
-		scale[1] = screen_scale[1];
+		render_target_scale(_render_target_screen, scale);
 		samples = bg_screen_samples();
 		/* (display.hdr: the back buffer with room above white) */
 		wide = !depth && hdr.active && bg.wide_targets && surface->Data == device.back_buffer.Data;
@@ -3454,6 +3472,9 @@ static struct bg_target *bg_target_get(const D3DSurface *surface)
 		width == (unsigned long)halo_screen_width() && height == SCREEN_HEIGHT ? _bg_target_screen :
 		!depth && width == SECONDARY_TARGET_WIDTH && height == SECONDARY_TARGET_HEIGHT ? _bg_target_screen :
 		_bg_target_plain);
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	entry->fsr_owned = entry->kind != _bg_target_plain && fsr_mode(anti_aliasing());
+#endif
 	entry->pixel_width = (unsigned long)(width * scale[0] + 0.5f);
 	entry->pixel_height = (unsigned long)(height * scale[1] + 0.5f);
 	entry->texture = bgfx_create_texture_2d((uint16_t)entry->pixel_width, (uint16_t)entry->pixel_height, false, 1,
@@ -3494,6 +3515,17 @@ static struct bg_target *bg_target_find(DWORD data)
 
 	for (entry = *bg_target_bucket(data); entry; entry = entry->next)
 	{
+#if defined(__APPLE__) && !defined(HALO_IOS)
+		if (entry->kind != _bg_target_plain && (fsr_scene || entry->height != SECONDARY_TARGET_HEIGHT))
+		{
+			float scale[2];
+
+			render_target_scale(entry->height == SECONDARY_TARGET_HEIGHT ? _render_target_secondary :
+				_render_target_screen, scale);
+			if (entry->scale[0] != scale[0] || entry->scale[1] != scale[1])
+				continue;
+		}
+#endif
 #ifdef HALO_STEREOSCOPY
 		if (entry->eye != halo_stereo_eye && (entry->eye || entry->kind != _bg_target_plain))
 			continue;
@@ -3718,7 +3750,7 @@ static BOOL bg_composite_copy(bgfx_frame_buffer_handle_t framebuffer, unsigned l
 		return FALSE;
 	if (bg.view_used)
 	{
-		if (bg.view + 2 + BG_CAPTURE_VIEWS >= BG_MAXIMUM_VIEWS)
+		if (bg.view + 2 + BG_CAPTURE_VIEWS >= bg_scene_view_limit())
 		{
 			bg_log_once("more views than a frame has");
 			return FALSE;
@@ -7366,7 +7398,7 @@ static void bg_tone_map(short x0, short y0, short x1, short y1)
 		return;
 	if (bg.view_used)
 	{
-		if (bg.view + 4 + BG_CAPTURE_VIEWS >= BG_MAXIMUM_VIEWS)
+		if (bg.view + 4 + BG_CAPTURE_VIEWS >= bg_scene_view_limit())
 		{
 			bg_log_once("more views than a frame has");
 			return;
@@ -7654,7 +7686,7 @@ static void bg_glow(short x0, short y0, short x1, short y1)
 	}
 	/* (the copy's view, a pass's for each level down and up, the combine's;
 	and the view after them that the next draw takes) */
-	if (bg.view + 2 * BG_GLOW_LEVELS + 2 + BG_CAPTURE_VIEWS >= BG_MAXIMUM_VIEWS)
+	if (bg.view + 2 * BG_GLOW_LEVELS + 2 + BG_CAPTURE_VIEWS >= bg_scene_view_limit())
 	{
 		bg_log_once("more views than a frame has");
 		return;
@@ -8005,6 +8037,237 @@ static void bg_anti_alias(BOOL smaa, short x0, short y0, short x1, short y1)
 	memcpy(bg.view_rect, rect, sizeof(bg.view_rect));
 	bg.view_used = TRUE;
 }
+
+#if defined(__APPLE__) && !defined(HALO_IOS)
+static void bg_fsr_delete_target(struct bg_target *target)
+{
+	struct bg_framebuffer **link = &bg.framebuffers;
+	struct bg_framebuffer *framebuffer;
+
+	if (!BGFX_HANDLE_IS_VALID(target->texture))
+	{
+		free(target);
+		return;
+	}
+	while ((framebuffer = *link) != NULL)
+	{
+		if (framebuffer->color != target->texture.idx && framebuffer->depth != target->texture.idx)
+		{
+			link = &framebuffer->next;
+			continue;
+		}
+		*link = framebuffer->next;
+		if (BGFX_HANDLE_IS_VALID(framebuffer->handle))
+			bgfx_destroy_frame_buffer(framebuffer->handle);
+		free(framebuffer);
+	}
+#ifdef HALO_STEREOSCOPY
+	if (bg.stereo_eyes[0] == target || bg.stereo_eyes[1] == target)
+		bg.stereo_eyes[0] = bg.stereo_eyes[1] = NULL;
+#endif
+	if (bg.target_color == target)
+		bg.target_color = NULL;
+	if (bg.target_depth == target)
+		bg.target_depth = NULL;
+	bgfx_destroy_texture(target->texture);
+	free(target);
+}
+
+static void bg_fsr_release_scratch(void)
+{
+	int target;
+
+	if (!bg.fsr_tried)
+		return;
+	for (target = _xgpu_fsr_resolved; target < _xgpu_fsr_output; target++)
+	{
+		bgfx_frame_buffer_handle_t *framebuffer = &bg.fsr_targets[target];
+
+		if (BGFX_HANDLE_IS_VALID(*framebuffer))
+			bgfx_destroy_frame_buffer(*framebuffer);
+		framebuffer->idx = UINT16_MAX;
+	}
+	memset(bg.fsr_size, 0, sizeof(bg.fsr_size));
+}
+
+/* bgfx normally keeps its targets by size. Window resizing must not keep
+   the extra FSR attachments indefinitely. Only reap targets owned by FSR. */
+static void bg_fsr_prune(void)
+{
+	int bucket;
+
+	if (!fsr_mode(anti_aliasing()))
+		bg_fsr_release_scratch();
+	for (bucket = 0; bucket < BG_TARGET_BUCKETS; bucket++)
+	{
+		struct bg_target **link = &bg.targets[bucket];
+		struct bg_target *target;
+
+		while ((target = *link) != NULL)
+		{
+			const BOOL secondary = target->height == SECONDARY_TARGET_HEIGHT;
+			const enum render_target_kind kind = secondary ? _render_target_secondary : _render_target_screen;
+			float scale[2];
+
+			if (!target->fsr_owned)
+			{
+				link = &target->next;
+				continue;
+			}
+			render_target_scale(kind, scale);
+			if (BGFX_HANDLE_IS_VALID(target->texture) && (secondary || target->width == (unsigned long)halo_screen_width()) &&
+				((scale[0] == target->scale[0] && scale[1] == target->scale[1]) || fsr_target_fits(kind, target->scale)))
+			{
+				link = &target->next;
+				continue;
+			}
+			*link = target->next;
+			bg_fsr_delete_target(target);
+		}
+	}
+}
+
+static BOOL bg_fsr_programs(void)
+{
+	static const char *const uniforms[] = { "fsr_source", "fsr_destination", "fsr_peak" };
+	static const char *const names[] = { "FSR resize pixel", "FSR EASU pixel", "FSR RCAS pixel" };
+	struct bg_shader *vertex;
+	int index;
+
+	if (bg.fsr_tried)
+		return bg.fsr_ready;
+	bg.fsr_tried = TRUE;
+	for (index = 0; index < NUMBER_OF_FSR_TARGETS; index++)
+		bg.fsr_targets[index].idx = UINT16_MAX;
+	vertex = bg_shader_get(bg_blit_vertex_source, FALSE, 0, "blit vertex", TRUE);
+	if (vertex->failed || !BGFX_HANDLE_IS_VALID(vertex->shader))
+		return FALSE;
+	for (index = 0; index < NUMBER_OF_FSR_PASSES; index++)
+	{
+		char *source = xgpu_post_fsr_source(index, "tex0");
+		struct bg_shader *fragment = bg_shader_get(source, TRUE, 0, names[index], TRUE);
+
+		free(source);
+		if (fragment->failed || !BGFX_HANDLE_IS_VALID(fragment->shader))
+			return FALSE;
+		bg.fsr_programs[index] = bgfx_create_program(vertex->shader, fragment->shader, false);
+		if (!BGFX_HANDLE_IS_VALID(bg.fsr_programs[index]))
+			return FALSE;
+	}
+	for (index = 0; index < (int)(sizeof(uniforms) / sizeof(uniforms[0])); index++)
+	{
+		bg.fsr_uniforms[index] = bgfx_create_uniform(uniforms[index], BGFX_UNIFORM_TYPE_VEC4, 1);
+		if (!BGFX_HANDLE_IS_VALID(bg.fsr_uniforms[index]))
+			return FALSE;
+	}
+	bg.fsr_ready = TRUE;
+	return TRUE;
+}
+
+static BOOL bg_fsr_prepare(void)
+{
+	struct bg_target *scene, *scene_depth, *output, *output_depth;
+	bgfx_frame_buffer_handle_t output_framebuffer;
+	int target;
+
+	if (bg.view + 7 + BG_CAPTURE_VIEWS >= BG_MAXIMUM_VIEWS ||
+		!BGFX_HANDLE_IS_VALID(bg.full_quad) || !bg_fsr_programs())
+		return FALSE;
+	output = bg_target_get(&device.back_buffer);
+	output_depth = bg_target_get(&device.depth_buffer);
+	fsr_scene = TRUE;
+	scene = bg_target_get(&device.back_buffer);
+	scene_depth = bg_target_get(&device.depth_buffer);
+	fsr_scene = FALSE;
+	if (!scene || !scene_depth || !output || !output_depth ||
+		!BGFX_HANDLE_IS_VALID(bg_framebuffer_get(scene, scene_depth)))
+		return FALSE;
+	output_framebuffer = bg_framebuffer_get(output, output_depth);
+	if (!BGFX_HANDLE_IS_VALID(output_framebuffer) || !BGFX_HANDLE_IS_VALID(bg_framebuffer_get(output, NULL)))
+		return FALSE;
+	if (bg.fsr_wide != output->wide)
+	{
+		bg_fsr_release_scratch();
+		bg.fsr_wide = output->wide;
+	}
+	for (target = _xgpu_fsr_resolved; target < _xgpu_fsr_output; target++)
+	{
+		const int *size = fsr_layout.size[target];
+		bgfx_frame_buffer_handle_t *framebuffer = &bg.fsr_targets[target];
+
+		if (!memcmp(bg.fsr_size[target], size, sizeof(bg.fsr_size[target])))
+			continue;
+		if (BGFX_HANDLE_IS_VALID(*framebuffer))
+			bgfx_destroy_frame_buffer(*framebuffer);
+		framebuffer->idx = UINT16_MAX;
+		memset(bg.fsr_size[target], 0, sizeof(bg.fsr_size[target]));
+		if (!size[0])
+			continue;
+		*framebuffer = bgfx_create_frame_buffer((uint16_t)size[0], (uint16_t)size[1],
+			output->wide ? BGFX_TEXTURE_FORMAT_RGBA16F : BGFX_TEXTURE_FORMAT_BGRA8,
+			BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
+		if (!BGFX_HANDLE_IS_VALID(*framebuffer))
+			return FALSE;
+		memcpy(bg.fsr_size[target], size, sizeof(bg.fsr_size[target]));
+	}
+	if (output->fresh || output_depth->fresh)
+	{
+		const unsigned short rect[4] = { 0, 0, (unsigned short)output->pixel_width, (unsigned short)output->pixel_height };
+		const uint16_t clear = (output->fresh ? BGFX_CLEAR_COLOR : 0) |
+			(output_depth->fresh ? BGFX_CLEAR_DEPTH | (bg.depth_stencil ? BGFX_CLEAR_STENCIL : 0) : 0);
+
+		bg_view_set(output_framebuffer, rect, TRUE);
+		bgfx_set_view_clear(bg.view, clear, 0x000000ff, 1.0f, 0);
+		bgfx_touch(bg.view);
+		bg.view_used = TRUE;
+		output->fresh = output_depth->fresh = FALSE;
+	}
+	return TRUE;
+}
+
+static void bg_fsr_finish(short x0, short y0, short x1, short y1)
+{
+	struct bg_target *scene = bg_target_get(&device.back_buffer), *output;
+	struct xgpu_fsr_draw draws[FSR_MAX_DRAWS];
+	int index, count = fsr_draws(x0, y0, x1, y1, draws);
+	const float peak[4] = { fsr_encoded_peak(), 0, 0, 0 };
+
+	fsr_scene = FALSE;
+	output = bg_target_get(&device.back_buffer);
+	if (!count)
+		return;
+	if (!bg.view_used)
+		bgfx_touch(bg.view);
+	for (index = 0; index < count; index++)
+	{
+		const struct xgpu_fsr_draw *draw = &draws[index];
+		const int *src = draw->source, *dst = draw->destination;
+		const unsigned short rect[4] = { (unsigned short)dst[0], (unsigned short)dst[1],
+			(unsigned short)dst[2], (unsigned short)dst[3] };
+		const float source[4] = { src[0], src[1], src[2], src[3] };
+		const float destination[4] = { dst[0], dst[1], dst[2], dst[3] };
+		bgfx_texture_handle_t texture = draw->input == _xgpu_fsr_scene ? scene->texture :
+			bgfx_get_texture(bg.fsr_targets[draw->input], 0);
+		bgfx_frame_buffer_handle_t framebuffer = draw->output == _xgpu_fsr_output ?
+			bg_framebuffer_get(output, NULL) : bg.fsr_targets[draw->output];
+
+		bg_anti_alias_view(framebuffer, rect, FALSE);
+		memcpy(bg.view_rect, rect, sizeof(bg.view_rect));
+		bg.view_framebuffer = framebuffer;
+		bgfx_set_uniform(bg.fsr_uniforms[0], source, 1);
+		bgfx_set_uniform(bg.fsr_uniforms[1], destination, 1);
+		if (draw->pass != _xgpu_fsr_resize)
+			bgfx_set_uniform(bg.fsr_uniforms[2], peak, 1);
+		bgfx_set_vertex_buffer(0, bg.full_quad, 0, 4);
+		bgfx_set_texture(0, bg.samplers[0], texture, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP);
+		bgfx_set_state(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A | BGFX_STATE_PT_TRISTRIP, 0);
+		bgfx_submit(bg.view, bg.fsr_programs[draw->pass], 0, BGFX_DISCARD_ALL);
+	}
+	output->last_rendered = device.frame + 1;
+	output->written = ++bg.write_serial;
+	bg.view_used = TRUE;
+}
+#endif
 
 /* the texture a readback of the back buffer copies from (bgfx's blit copies
 between textures of one format only): the back buffer's own, or, when it is

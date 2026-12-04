@@ -605,6 +605,248 @@ static void color_copy(GLuint framebuffer, const GLint corners[4])
 		GL_COLOR_BUFFER_BIT, GL_NEAREST);
 }
 
+#if defined(__APPLE__) && !defined(HALO_IOS)
+extern const unsigned int xgpu_fsr1_common[];
+extern const unsigned int xgpu_fsr1_shader[];
+
+/* Shared by GL and Metal. Integer fetches clamp to the viewport before
+   sampling, including the four texels of each of EASU's reference gathers. */
+char *xgpu_post_fsr_source(enum xgpu_fsr_pass pass, const char *sampler)
+{
+	struct xgpu_text text = { 0 };
+	static const char common[] =
+		"uniform vec4 fsr_source;\n"
+		"uniform vec4 fsr_destination;\n"
+		"out vec4 result;\n"
+		"vec4 fsr_load(ivec2 pixel)\n"
+		"{\n"
+		"    ivec2 extent = ivec2(fsr_source.zw);\n"
+		"    return texelFetch(FSR_TEXTURE, ivec2(fsr_source.xy) + clamp(pixel, ivec2(0), extent - 1), 0);\n"
+		"}\n"
+		"ivec2 fsr_pixel() { return ivec2(gl_FragCoord.xy - fsr_destination.xy); }\n"
+		"vec4 fsr_linear(vec2 pixel)\n"
+		"{\n"
+		"    vec2 texel = fsr_source.xy + clamp(pixel, vec2(0.0), fsr_source.zw - 1.0);\n"
+		"    return textureLod(FSR_TEXTURE, (texel + 0.5) / vec2(textureSize(FSR_TEXTURE, 0)), 0.0);\n"
+		"}\n"
+		"vec2 fsr_source_pixel()\n"
+		"{\n"
+		"    return (gl_FragCoord.xy - fsr_destination.xy) * (fsr_source.zw / fsr_destination.zw) - 0.5;\n"
+		"}\n";
+	static const char easu[] =
+		"ivec2 fsr_gather_base(vec2 uv) { return ivec2(floor(uv * fsr_source.zw - 0.5)); }\n"
+		"bool fsr_gather_inside(ivec2 base)\n"
+		"{\n"
+		"    return all(greaterThanEqual(base, ivec2(0))) && all(lessThan(base + 1, ivec2(fsr_source.zw)));\n"
+		"}\n"
+		"vec2 fsr_gather_uv(ivec2 base)\n"
+		"{\n"
+		"    return (fsr_source.xy + vec2(base) + 1.0) / vec2(textureSize(FSR_TEXTURE, 0));\n"
+		"}\n"
+		"vec4 fsr_gather_edge(ivec2 base, int channel)\n"
+		"{\n"
+		"    return vec4(fsr_load(base + ivec2(0, 1))[channel], fsr_load(base + ivec2(1, 1))[channel],\n"
+		"                fsr_load(base + ivec2(1, 0))[channel], fsr_load(base)[channel]);\n"
+		"}\n"
+		"#define FSR_GATHER(base, channel) clamp((fsr_gather_inside(base) ? textureGather(FSR_TEXTURE, fsr_gather_uv(base), channel) : fsr_gather_edge(base, channel)) / fsr_peak.x, 0.0, 1.0)\n"
+		"vec4 FsrEasuRF(vec2 uv) { ivec2 base = fsr_gather_base(uv); return FSR_GATHER(base, 0); }\n"
+		"vec4 FsrEasuGF(vec2 uv) { ivec2 base = fsr_gather_base(uv); return FSR_GATHER(base, 1); }\n"
+		"vec4 FsrEasuBF(vec2 uv) { ivec2 base = fsr_gather_base(uv); return FSR_GATHER(base, 2); }\n"
+		"void main()\n"
+		"{\n"
+		"    uvec4 con0, con1, con2, con3;\n"
+		"    FsrEasuCon(con0, con1, con2, con3, fsr_source.z, fsr_source.w,\n"
+		"               fsr_source.z, fsr_source.w, fsr_destination.z, fsr_destination.w);\n"
+		"    vec2 source_pixel = fsr_source_pixel();\n"
+		"    // Supply the mapped center directly so exact texel boundaries round like xemu.\n"
+		"    con0 = uvec4(0u, 0u, floatBitsToUint(source_pixel));\n"
+		"    vec3 color;\n"
+		"    FsrEasuF(color, uvec2(0), con0, con1, con2, con3);\n"
+		"    result = vec4(color, fsr_load(ivec2(floor(source_pixel))).a);\n"
+		"}\n";
+	/* Match the floating-point math in xemu's EASU and keep AMD's
+	   reference kernel and tap ordering. */
+	static const char easu_precision[] =
+		"float fsr_reciprocal(float value) { return value > 0.0 ? 1.0 / value : 0.0; }\n"
+		"#define APrxLoRcpF1 fsr_reciprocal\n"
+		"#define APrxLoRsqF1 inversesqrt\n";
+	/* Contrast-adaptive sharpening with the center tap in the limiters.
+	   Use xemu's strength convention, where 0.80 is 80% of the maximum. */
+	static const char rcas[] =
+		"void main()\n"
+		"{\n"
+		"    ivec2 pixel = fsr_pixel();\n"
+		"    vec4 center = fsr_load(pixel);\n"
+		"    vec3 top = fsr_load(pixel + ivec2(0, -1)).rgb;\n"
+		"    vec3 left = fsr_load(pixel + ivec2(-1, 0)).rgb;\n"
+		"    vec3 right = fsr_load(pixel + ivec2(1, 0)).rgb;\n"
+		"    vec3 bottom = fsr_load(pixel + ivec2(0, 1)).rgb;\n"
+		"    vec3 low = min(min(left, right), min(top, bottom));\n"
+		"    vec3 high = max(max(left, right), max(top, bottom));\n"
+		"    const vec3 epsilon = vec3(1.0 / 65536.0);\n"
+		"    vec3 black_limit = -min(low, center.rgb) / max(4.0 * high, epsilon);\n"
+		"    vec3 white_limit = (1.0 - max(high, center.rgb)) / min(4.0 * low - 4.0, -epsilon);\n"
+		"    vec3 limits = max(black_limit, white_limit);\n"
+		"    float lobe = 0.80 * clamp(max(max(limits.r, limits.g), limits.b), -0.1875, 0.0);\n"
+		"    vec3 color = (center.rgb + lobe * (top + left + right + bottom)) / (1.0 + 4.0 * lobe);\n"
+		"    result = vec4(clamp(color, 0.0, 1.0) * fsr_peak.x, center.a);\n"
+		"}\n";
+	/* The reference headers also build the packed constant for their FP16
+	   path. macOS GLSL 4.10 lacks packHalf2x16, even for dead code. */
+	static const char gl410[] =
+		"#if __VERSION__ < 420\n"
+		"uint fsr_pack_half(float value)\n"
+		"{\n"
+		"    uint sign = (floatBitsToUint(value) >> 16u) & 0x8000u;\n"
+		"    float magnitude = abs(value);\n"
+		"    if (isnan(value)) return sign | 0x7e00u;\n"
+		"    if (magnitude >= 65520.0) return sign | 0x7c00u;\n"
+		"    if (magnitude < exp2(-14.0)) return sign | uint(roundEven(magnitude * exp2(24.0)));\n"
+		"    uint bits = floatBitsToUint(magnitude);\n"
+		"    return sign | ((bits - 0x38000000u + 0xfffu + ((bits >> 13u) & 1u)) >> 13u);\n"
+		"}\n"
+		"uint fsr_pack_halves(vec2 values) { return fsr_pack_half(values.x) | (fsr_pack_half(values.y) << 16u); }\n"
+		"#define packHalf2x16 fsr_pack_halves\n"
+		"#endif\n";
+
+	xgpu_text_append(&text, "uniform sampler2D %s;\n#define FSR_TEXTURE %s\n%s", sampler, sampler, common);
+	if (pass == _xgpu_fsr_resize)
+		xgpu_text_append(&text, "void main()\n{\n    result = fsr_linear(fsr_source_pixel());\n}\n");
+	else if (pass == _xgpu_fsr_rcas)
+		xgpu_text_append(&text, "uniform vec4 fsr_peak;\n%s", rcas);
+	else
+		xgpu_text_append(&text, "uniform vec4 fsr_peak;\n#define A_GPU 1\n#define A_GLSL 1\n#define FSR_EASU_F 1\n%s%s\n%s%s\n%s",
+			gl410, (const char *)xgpu_fsr1_common, easu_precision, (const char *)xgpu_fsr1_shader, easu);
+	return text.buffer;
+}
+
+static struct
+{
+	GLuint programs[NUMBER_OF_FSR_PASSES];
+	GLint uniforms[NUMBER_OF_FSR_PASSES][3];
+	GLuint textures[NUMBER_OF_FSR_TARGETS], framebuffers[NUMBER_OF_FSR_TARGETS];
+	int size[NUMBER_OF_FSR_TARGETS][2];
+	GLenum format;
+	BOOL failed;
+} fsr_gl;
+
+static BOOL fsr_gl_programs(void)
+{
+	static const char *const names[] = { "FSR resize", "FSR EASU", "FSR RCAS" };
+	struct xgpu_text text = { 0 };
+	int pass;
+
+	if (fsr_gl.failed)
+		return FALSE;
+	if (!post.vertex_shader)
+	{
+		shader_header(&text);
+		xgpu_text_append(&text, "%s", vertex_source);
+		post.vertex_shader = xgpu_compile_shader(GL_VERTEX_SHADER, text.buffer, "post-process");
+	}
+	for (pass = 0; post.vertex_shader && pass < NUMBER_OF_FSR_PASSES; pass++)
+	{
+		GLuint fragment, program;
+		char *source;
+
+		if (fsr_gl.programs[pass])
+			continue;
+		text.length = 0;
+		shader_header(&text);
+		source = xgpu_post_fsr_source(pass, "color_texture");
+		xgpu_text_append(&text, "%s", source);
+		free(source);
+		fragment = xgpu_compile_shader(GL_FRAGMENT_SHADER, text.buffer, names[pass]);
+		if (!fragment)
+			break;
+		program = xgpu_link_program(post.vertex_shader, fragment, names[pass]);
+		glDeleteShader(fragment);
+		if (!program)
+			break;
+		fsr_gl.programs[pass] = program;
+		glUseProgram(program);
+		glUniform1i(glGetUniformLocation(program, "color_texture"), 0);
+		fsr_gl.uniforms[pass][0] = glGetUniformLocation(program, "fsr_source");
+		fsr_gl.uniforms[pass][1] = glGetUniformLocation(program, "fsr_destination");
+		fsr_gl.uniforms[pass][2] = glGetUniformLocation(program, "fsr_peak");
+	}
+	free(text.buffer);
+	fsr_gl.failed = pass != NUMBER_OF_FSR_PASSES;
+	if (!fsr_gl.failed)
+		common_prepare();
+	return !fsr_gl.failed;
+}
+
+void xgpu_post_fsr_release_targets(void)
+{
+	if (!fsr_gl.format)
+		return;
+	glDeleteFramebuffers(NUMBER_OF_FSR_TARGETS, fsr_gl.framebuffers);
+	glDeleteTextures(NUMBER_OF_FSR_TARGETS, fsr_gl.textures);
+	memset(fsr_gl.framebuffers, 0, sizeof(fsr_gl.framebuffers));
+	memset(fsr_gl.textures, 0, sizeof(fsr_gl.textures));
+	memset(fsr_gl.size, 0, sizeof(fsr_gl.size));
+	fsr_gl.format = 0;
+	xgpu_gl_state_invalidate();
+}
+
+BOOL xgpu_post_fsr_prepare(const struct xgpu_fsr_layout *layout, GLenum format)
+{
+	int target;
+
+	if (!fsr_gl_programs())
+		return FALSE;
+	if (format != fsr_gl.format)
+	{
+		xgpu_post_fsr_release_targets();
+		fsr_gl.format = format;
+	}
+	for (target = _xgpu_fsr_resolved; target < _xgpu_fsr_output; target++)
+	{
+		const int *size = layout->size[target];
+
+		if (!memcmp(fsr_gl.size[target], size, sizeof(fsr_gl.size[target])))
+			continue;
+		glDeleteFramebuffers(1, &fsr_gl.framebuffers[target]);
+		glDeleteTextures(1, &fsr_gl.textures[target]);
+		fsr_gl.framebuffers[target] = fsr_gl.textures[target] = 0;
+		memset(fsr_gl.size[target], 0, sizeof(fsr_gl.size[target]));
+		if (!size[0])
+			continue;
+		fsr_gl.textures[target] = texture_new(format, size[0], size[1], GL_RGBA, NULL);
+		fsr_gl.framebuffers[target] = framebuffer_new(fsr_gl.textures[target]);
+		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+			return FALSE;
+		memcpy(fsr_gl.size[target], size, sizeof(fsr_gl.size[target]));
+	}
+	return TRUE;
+}
+
+void xgpu_post_fsr(const struct xgpu_fsr_draw *draws, int count, GLuint scene, GLuint output, float encoded_peak)
+{
+	int index;
+
+	pass_state();
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	for (index = 0; index < count; index++)
+	{
+		const struct xgpu_fsr_draw *draw = &draws[index];
+		const GLint *uniforms = fsr_gl.uniforms[draw->pass];
+		const int *src = draw->source, *dst = draw->destination;
+
+		glBindFramebuffer(GL_FRAMEBUFFER,
+			draw->output == _xgpu_fsr_output ? output : fsr_gl.framebuffers[draw->output]);
+		glViewport(dst[0], dst[1], dst[2], dst[3]);
+		glUseProgram(fsr_gl.programs[draw->pass]);
+		texture_bind(0, draw->input == _xgpu_fsr_scene ? scene : fsr_gl.textures[draw->input]);
+		glUniform4f(uniforms[0], src[0], src[1], src[2], src[3]);
+		glUniform4f(uniforms[1], dst[0], dst[1], dst[2], dst[3]);
+		glUniform4f(uniforms[2], encoded_peak, 0, 0, 0);
+		glDrawArrays(GL_TRIANGLES, 0, 3);
+	}
+}
+#endif
+
 BOOL xgpu_post_prepare(BOOL smaa)
 {
 	if (!(smaa ?

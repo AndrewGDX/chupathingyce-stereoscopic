@@ -810,6 +810,10 @@ static void render_window(
 	"minimal" the decals' five layers */
 	boolean decals = render_tuning_draws(_render_tuning_decals_bit);
 
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	boolean fsr = !bink_playback_in_progress() && halo_screen_fsr_begin();
+#endif
+
 	profile_render_window_start(TRUE);
 	render.scene_index++;
 	memset(&parameters, 0, sizeof(parameters));
@@ -1090,6 +1094,16 @@ static void render_window(
 				rasterizer_camera->viewport_bounds.y0,
 				rasterizer_camera->viewport_bounds.x1,
 				rasterizer_camera->viewport_bounds.y1);
+#if defined(__APPLE__) && !defined(HALO_IOS)
+			if (fsr)
+			{
+				/* Depth-tested debug geometry uses the scene's depth. */
+				render_camera_debug_frustum(&render.camera, &render.frustum);
+				render_debug();
+				editor_render();
+				rasterizer_debug_draw();
+			}
+#endif
 			halo_screen_anti_alias(
 				rasterizer_camera->viewport_bounds.x0,
 				rasterizer_camera->viewport_bounds.y0,
@@ -1132,10 +1146,19 @@ static void render_window(
 
 	HALO_PERF_RENDER_PART(_halo_perf_render_world);
 	bink_playback_render();
-	render_camera_debug_frustum(&render.camera, &render.frustum);
-	render_debug();
-	editor_render();
-	rasterizer_debug_draw();
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	if (!fsr || rasterizer_target != _render_target_primary)
+#endif
+	{
+		render_camera_debug_frustum(&render.camera, &render.frustum);
+		render_debug();
+		editor_render();
+		rasterizer_debug_draw();
+	}
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	if (rasterizer_target == _render_target_primary)
+		halo_screen_fsr_end();
+#endif
 	rasterizer_window_end();
 	HALO_PERF_RENDER_PART(_halo_perf_render_setup);
 	profile_render_window_end();

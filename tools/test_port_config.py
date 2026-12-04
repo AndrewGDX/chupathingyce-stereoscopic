@@ -307,6 +307,7 @@ def build(cc, kind, directory, rows=False):
 	shutil.copy(ROOT / "port/linux/src/launcher.h", source)
 	shutil.copy(ROOT / "port/linux/src/packaged_install.h", source)
 	shutil.copy(ROOT / "port/linux/src/config_template_repair.h", source)
+	shutil.copy(ROOT / "port/linux/include/campaign_subtitles.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_port_limits.h", source)
 	shutil.copy(ROOT / "port/linux/include/ark_hooks.h", source)
 	shutil.copy(ROOT / "port/linux/include/halo_port_capacity.h", source)
@@ -1664,6 +1665,24 @@ def test_windows_renderer_default(program, directory):
 		case.run("answer", "new")
 		values, _ = case.get("display.renderer")
 		check(values["display.renderer"] == chosen, f"windows/chosen: {chosen} became {values['display.renderer']}")
+
+
+def test_fsr_round_trip(program, directory, defaults, kind):
+	if kind != "desktop" or sys.platform != "darwin":
+		return
+	case = Case(program, directory / "fsr")
+	fresh_file(case, kind)
+	setting = "display.anti_aliasing"
+	values, _ = case.get(setting)
+	check(values[setting] == defaults[setting], f"fsr: unexpected default {values[setting]}")
+	for mode in ("fsr", "ssaa2x_fsr"):
+		case.run("write", setting, mode)
+		values, _ = case.get(setting)
+		check(values[setting] == mode, f"fsr: wrote {mode}, read {values[setting]}")
+		lines, _ = value_lines(case.text(), "anti_aliasing")
+		check(lines == [f'anti_aliasing = "{mode}"'], f"fsr: {mode} saved as {lines}")
+		values, _ = case.run("get", setting, environment_extra={"HALO_ANTI_ALIASING": "off"})
+		check(values[setting] == "off", f"fsr: environment override read as {values[setting]}")
 
 
 # the [tuning] lines (port_config.c's config_tuning_apply): short, stable,
@@ -4067,7 +4086,7 @@ def main():
 				test_start_alone, test_answered_earlier, test_chosen_port_kept, test_file_without_the_settings,
 				test_readded_by_older_version, test_before_config_version, test_renamed_setting,
 				test_retired_setting, test_delta_renamed, test_interrupted_write, test_long_string_write, test_layout, test_old_browser_address, test_gearbox_menus_retired, test_menus_engine_xbox_set, test_packaged_install,
-				test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs, test_renderer_round_trip, test_look,
+				test_server_file, test_follow_file, test_tuning, test_tuning_drawing_knobs, test_renderer_round_trip, test_fsr_round_trip, test_look,
 				test_preset_from_older_files, test_preset_xbox_and_potato, test_preset_environment, test_lighting,
 				test_hdr_row, test_opensauce_effects, test_window_keys, test_frame_rate, test_vsync_row,
 				test_playlist_downloads, test_launcher_mode, test_coop_enemies_default, test_touch_controls_default,

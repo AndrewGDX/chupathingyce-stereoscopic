@@ -56,6 +56,13 @@ treats an Xbox address as a pointer, or the reverse, does not compile.
 
 ## macOS
 
+- **FidelityFX Super Resolution 1.0** is available in Video → Anti-Aliasing
+  with OpenGL and Metal. **FSR** renders the 3D view at two thirds of the
+  native output width and height. **SSAA 2X + FSR** renders at twice that
+  input size in each direction, resolves the supersampled scene, then
+  upscales it. Both modes apply RCAS at 80% strength at the output resolution
+  before the HUD and menus. Original resolution scaling uses a 640×480 input.
+  The `display.anti_aliasing` values are `"fsr"` and `"ssaa2x_fsr"`.
 - OpenGL 4.1 (through Metal) is the newest macOS has. The renderer does
   without the later features it uses elsewhere, as the Android build does
   with OpenGL ES: clip control is done in the vertex shader

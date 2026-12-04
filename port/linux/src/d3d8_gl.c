@@ -286,6 +286,10 @@ enum
 	_anti_aliasing_smaa,
 	_anti_aliasing_ssaa,
 	_anti_aliasing_msaa,
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	_anti_aliasing_fsr,
+	_anti_aliasing_ssaa_fsr,
+#endif
 };
 
 static const struct
@@ -305,6 +309,10 @@ static const struct
 #else
 	{ "smaa", _anti_aliasing_smaa, 0 },
 	{ "ssaa2x", _anti_aliasing_ssaa, 0 },
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	{ "fsr", _anti_aliasing_fsr, 0 },
+	{ "ssaa2x_fsr", _anti_aliasing_ssaa_fsr, 0 },
+#endif
 #endif
 	{ "msaa2x", _anti_aliasing_msaa, 2 },
 	{ "msaa4x", _anti_aliasing_msaa, 4 },
@@ -320,6 +328,22 @@ context exists */
 static int anti_aliasing_value = -1;
 static int anti_aliasing_samples;
 static GLint anti_aliasing_maximum_samples, maximum_target_size;
+
+#if defined(__APPLE__) && !defined(HALO_IOS)
+static BOOL fsr_scene, fsr_composition, fsr_refused;
+static float fsr_scene_scale[2];
+static struct xgpu_fsr_layout fsr_layout;
+#ifdef HALO_BGFX
+static BOOL bg_fsr_prepare(void);
+static void bg_fsr_finish(short x0, short y0, short x1, short y1);
+static void bg_fsr_prune(void);
+#endif
+
+static BOOL fsr_mode(int mode)
+{
+	return mode == _anti_aliasing_fsr || mode == _anti_aliasing_ssaa_fsr;
+}
+#endif
 
 static void anti_aliasing_prepare(void);
 
@@ -337,6 +361,9 @@ static void anti_aliasing_read(void)
 	if (value == anti_aliasing_value)
 		return;
 	anti_aliasing_value = value;
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	fsr_refused = FALSE;
+#endif
 	if (strcmp(setting, anti_aliasing_values[value].name))
 		platform_log("anti-aliasing: \"%s\" is unknown, so off", setting);
 	else
@@ -348,6 +375,11 @@ static int anti_aliasing(void)
 {
 	if (anti_aliasing_value < 0)
 		anti_aliasing_read();
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	if (fsr_refused && fsr_mode(anti_aliasing_values[anti_aliasing_value].mode))
+		return anti_aliasing_values[anti_aliasing_value].mode == _anti_aliasing_ssaa_fsr ?
+			_anti_aliasing_ssaa : _anti_aliasing_off;
+#endif
 	return anti_aliasing_values[anti_aliasing_value].mode;
 }
 
@@ -634,6 +666,9 @@ static void screen_mode_choose(long *width, float scale[2])
 #endif
 #else
 	long display_width, display_height;
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	const BOOL fsr = fsr_mode(anti_aliasing());
+#endif
 #ifdef HALO_STEREOSCOPY
 	int stereo = halo_stereo_available() ? stereo_mode() : _stereoscopy_off;
 #endif
@@ -658,6 +693,25 @@ static void screen_mode_choose(long *width, float scale[2])
 			stereo_target_eye_size(stereo, &display_width, &display_height);
 			ratio = (float)display_width / (float)display_height;
 			*width = ratio >= 14.0f / 9.0f ? 854 : 640;
+#if defined(__APPLE__) && !defined(HALO_IOS)
+			if (fsr)
+			{
+				struct stereo_layout layout;
+				const BOOL wide = *width > 640;
+				const int *eye = layout.eye[0];
+
+				/* Keep the stereo camera's aspect. Sharpen each eye at
+				   the pixel size it occupies in the packed picture. */
+				stereo_layout_make(&layout, stereo, (int)display_width, (int)display_height,
+					wide ? 16 : 4, wide ? 9 : 3);
+				fit = 1.0f;
+				if (maximum_target_size > 0)
+					fit = fminf(fit, (float)maximum_target_size / fmaxf(eye[2], eye[3]));
+				scale[0] = fit * eye[2] / *width;
+				scale[1] = fit * eye[3] / SCREEN_HEIGHT;
+				return;
+			}
+#endif
 			fit = fminf((float)display_width / *width, (float)display_height / SCREEN_HEIGHT);
 			if (strcmp(config_string("display.resolution_scaling"), "original") == 0)
 				fit = 1.0f;
@@ -668,6 +722,23 @@ static void screen_mode_choose(long *width, float scale[2])
 			scale[0] = scale[1] = fit;
 			return;
 		}
+	}
+#endif
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	if (fsr && !strcmp(config_string("display.resolution_scaling"), "original"))
+	{
+		int drawable_width = 0, drawable_height = 0;
+
+		platform_video_drawable_size(&drawable_width, &drawable_height);
+		if (drawable_width > 0 && drawable_height > 0)
+		{
+			float fit = fminf((float)drawable_width / *width, (float)drawable_height / SCREEN_HEIGHT);
+
+			if (maximum_target_size > 0)
+				fit = fminf(fit, (float)maximum_target_size / *width);
+			scale[0] = scale[1] = fit;
+		}
+		return;
 	}
 #endif
 	if (platform_screen_mode(&display_width, &display_height) && display_width > 0 && display_height > 0)
@@ -681,6 +752,16 @@ static void screen_mode_choose(long *width, float scale[2])
 		keeps its shape and the display blit letterboxes it */
 		if (*width != wanted && *width != (wanted & ~1L))
 			scale[0] = scale[1] = scale[0] < scale[1] ? scale[0] : scale[1];
+#if defined(__APPLE__) && !defined(HALO_IOS)
+		if (fsr && maximum_target_size > 0)
+		{
+			float fit = fminf(1.0f, fminf(maximum_target_size / (*width * scale[0]),
+				maximum_target_size / (SCREEN_HEIGHT * scale[1])));
+
+			scale[0] *= fit;
+			scale[1] *= fit;
+		}
+#endif
 		/* supersampling: twice the pixels each way, or as many as the GPU's
 		largest target has (once it is known), which the display blit
 		scales down; not with "original" resolution scaling, which draws
@@ -1936,20 +2017,31 @@ it at half the screen's pixels, so mirrors looked soft. A console's keeps the
 Xbox's size: the Xbox 360's GL layer has no room left in EDRAM for a third
 screen-sized target, and the camouflage copy went into the 3D view instead,
 upside down. */
+static const float *render_screen_scale(void)
+{
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	if (fsr_scene)
+		return fsr_scene_scale;
+#endif
+	return screen_scale;
+}
+
 static void render_target_scale(enum render_target_kind kind, float scale[2])
 {
+	const float *screen = render_screen_scale();
+
 	switch (kind)
 	{
 	case _render_target_screen:
-		scale[0] = screen_scale[0];
-		scale[1] = screen_scale[1];
+		scale[0] = screen[0];
+		scale[1] = screen[1];
 		break;
 	case _render_target_secondary:
 #if defined(HALO_CONSOLE_GL_LAYER) || defined(HALO_CONSOLE_GLES2)
 		scale[0] = scale[1] = 1.0f;
 #else
-		scale[0] = (float)(unsigned long)(halo_screen_width() * screen_scale[0] + 0.5f) / SECONDARY_TARGET_WIDTH;
-		scale[1] = (float)(unsigned long)(SCREEN_HEIGHT * screen_scale[1] + 0.5f) / SECONDARY_TARGET_HEIGHT;
+		scale[0] = (float)(unsigned long)(halo_screen_width() * screen[0] + 0.5f) / SECONDARY_TARGET_WIDTH;
+		scale[1] = (float)(unsigned long)(SCREEN_HEIGHT * screen[1] + 0.5f) / SECONDARY_TARGET_HEIGHT;
 #endif
 		break;
 	case _render_target_shadow_map:
@@ -1984,8 +2076,7 @@ static struct render_target_entry *render_target_remember(const D3DSurface *surf
 	recent_render_targets[slot].format = surface->Format;
 	recent_render_targets[slot].size = surface->Size;
 	recent_render_targets[slot].screen_width = screen;
-	recent_render_targets[slot].scale[0] = screen_scale[0];
-	recent_render_targets[slot].scale[1] = screen_scale[1];
+	memcpy(recent_render_targets[slot].scale, render_screen_scale(), sizeof(recent_render_targets[slot].scale));
 	recent_render_targets[slot].entry = entry;
 	return entry;
 }
@@ -2012,6 +2103,7 @@ static struct render_target_entry *render_target_get(const D3DSurface *surface)
 	BOOL depth;
 	GLint previous_texture = -1;
 	enum render_target_kind kind = _render_target_plain;
+	const float *screen_pixels = render_screen_scale();
 
 	if (!surface || !surface->Data)
 		return NULL;
@@ -2023,8 +2115,9 @@ static struct render_target_entry *render_target_get(const D3DSurface *surface)
 	{
 		if (recent_render_targets[slot].entry && recent_render_targets[slot].data == surface->Data &&
 			recent_render_targets[slot].format == surface->Format && recent_render_targets[slot].size == surface->Size &&
-			recent_render_targets[slot].screen_width == screen && recent_render_targets[slot].scale[0] == screen_scale[0] &&
-			recent_render_targets[slot].scale[1] == screen_scale[1]
+			recent_render_targets[slot].screen_width == screen &&
+			recent_render_targets[slot].scale[0] == screen_pixels[0] &&
+			recent_render_targets[slot].scale[1] == screen_pixels[1]
 #ifdef HALO_STEREOSCOPY
 			&& recent_render_targets[slot].entry->eye == render_target_eye(recent_render_targets[slot].entry->kind)
 #endif
@@ -2112,6 +2205,16 @@ struct xgpu_render_target *xgpu_render_target_find(unsigned long data)
 
 	for (entry = *render_target_bucket(data); entry; entry = entry->next_in_bucket)
 	{
+#if defined(__APPLE__) && !defined(HALO_IOS)
+		if (entry->kind == _render_target_screen || (fsr_scene && entry->kind == _render_target_secondary))
+		{
+			float scale[2];
+
+			render_target_scale(entry->kind, scale);
+			if (entry->target.scale[0] != scale[0] || entry->target.scale[1] != scale[1])
+				continue;
+		}
+#endif
 #ifdef HALO_STEREOSCOPY
 		if (entry->eye != render_target_eye(entry->kind))
 			continue;
@@ -2296,6 +2399,101 @@ static GLint scaled_pixel(float coordinate, float scale)
 		pixel--;
 	return pixel;
 }
+
+#if defined(__APPLE__) && !defined(HALO_IOS)
+static void fsr_layout_choose(int mode, struct xgpu_fsr_layout *layout)
+{
+	const BOOL original = !strcmp(config_string("display.resolution_scaling"), "original");
+	const int logical[2] = { (int)halo_screen_width(), SCREEN_HEIGHT };
+	const int limit = maximum_target_size > 0 ? maximum_target_size : 4096;
+	int input[2];
+	int axis;
+
+	memset(layout, 0, sizeof(*layout));
+	if (!fsr_mode(mode))
+		return;
+	layout->supersample = mode == _anti_aliasing_ssaa_fsr;
+	for (axis = 0; axis < 2; axis++)
+	{
+		int output = scaled_pixel(logical[axis], screen_scale[axis]);
+		int dimension = original ? (axis == 0 ? 640 : SCREEN_HEIGHT) : (output * 2 + 1) / 3;
+		int input_limit = layout->supersample ? limit / 2 : limit;
+
+		input[axis] = dimension < input_limit ? dimension : input_limit;
+		if (input[axis] < 1)
+			input[axis] = 1;
+		layout->size[_xgpu_fsr_output][axis] = output;
+		layout->size[_xgpu_fsr_scene][axis] = input[axis] * (layout->supersample ? 2 : 1);
+		if (layout->supersample)
+			layout->size[_xgpu_fsr_resolved][axis] = input[axis];
+	}
+	/* Half stereo can squeeze one axis while enlarging the other. Like
+	   xemu, use the scaler whenever either output axis grows. */
+	layout->upscale = layout->size[_xgpu_fsr_output][0] > input[0] || layout->size[_xgpu_fsr_output][1] > input[1];
+	if (layout->upscale)
+		memcpy(layout->size[_xgpu_fsr_upscaled], layout->size[_xgpu_fsr_output], sizeof(input));
+}
+
+/* Screen-sized targets at either scale live across scene/composition
+   handoffs. The secondary target is only written while rendering the scene. */
+static BOOL fsr_target_fits(enum render_target_kind kind, const float scale[2])
+{
+	struct xgpu_fsr_layout layout;
+	int mode = anti_aliasing();
+	const int width = kind == _render_target_screen ? (int)halo_screen_width() : SECONDARY_TARGET_WIDTH;
+	const int height = kind == _render_target_screen ? SCREEN_HEIGHT : SECONDARY_TARGET_HEIGHT;
+
+	if (!fsr_mode(mode))
+		return FALSE;
+	fsr_layout_choose(mode, &layout);
+	return scale[0] == (float)layout.size[_xgpu_fsr_scene][0] / width &&
+		scale[1] == (float)layout.size[_xgpu_fsr_scene][1] / height;
+}
+
+static BOOL fsr_rect(const int size[2], short x0, short y0, short x1, short y1, int rect[4])
+{
+	const float scale[2] = { (float)size[0] / halo_screen_width(), (float)size[1] / SCREEN_HEIGHT };
+	const int left = scaled_pixel(x0, scale[0]), top = scaled_pixel(y0, scale[1]);
+	const int right = scaled_pixel(x1, scale[0]), bottom = scaled_pixel(y1, scale[1]);
+
+	rect[0] = left > 0 ? left : 0;
+	rect[1] = top > 0 ? top : 0;
+	rect[2] = (right < size[0] ? right : size[0]) - rect[0];
+	rect[3] = (bottom < size[1] ? bottom : size[1]) - rect[1];
+	return rect[2] > 0 && rect[3] > 0;
+}
+
+static int fsr_draws(short x0, short y0, short x1, short y1, struct xgpu_fsr_draw draws[FSR_MAX_DRAWS])
+{
+	enum xgpu_fsr_target input = _xgpu_fsr_scene;
+	int count = 0, index;
+
+	if (fsr_layout.supersample)
+	{
+		draws[count++] = (struct xgpu_fsr_draw){ _xgpu_fsr_resize, input, _xgpu_fsr_resolved };
+		input = _xgpu_fsr_resolved;
+	}
+	if (fsr_layout.upscale)
+	{
+		draws[count++] = (struct xgpu_fsr_draw){ _xgpu_fsr_easu, input, _xgpu_fsr_upscaled };
+		draws[count++] = (struct xgpu_fsr_draw){ _xgpu_fsr_rcas, _xgpu_fsr_upscaled, _xgpu_fsr_output };
+	}
+	else
+		draws[count++] = (struct xgpu_fsr_draw){ _xgpu_fsr_resize, input, _xgpu_fsr_output };
+	for (index = 0; index < count; index++)
+	{
+		if (!fsr_rect(fsr_layout.size[draws[index].input], x0, y0, x1, y1, draws[index].source) ||
+			!fsr_rect(fsr_layout.size[draws[index].output], x0, y0, x1, y1, draws[index].destination))
+			return 0;
+	}
+	return count;
+}
+
+static float fsr_encoded_peak(void)
+{
+	return hdr.active ? powf(hdr.tone_mapping.peak / hdr.tone_mapping.ui, 1.0f / 2.2f) : 1.0f;
+}
+#endif
 
 /* the pixels a unit of the bound targets has, along the axis that has more:
 what a polygon offset's slope factor is scaled by (apply_raster_state) */
@@ -3133,6 +3331,12 @@ long halo_screen_commit(void)
 {
 	long width;
 	float scale[2];
+	BOOL resized;
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	struct xgpu_fsr_layout layout;
+	int previous_mode = anti_aliasing_value;
+	BOOL was_hdr = hdr.active;
+#endif
 
 	/* (display.anti_aliasing, as Settings or config.toml has it now:
 	supersampling changes the scale below) */
@@ -3158,7 +3362,8 @@ long halo_screen_commit(void)
 	if (!screen_width)
 		return halo_screen_width();
 	screen_mode_choose(&width, scale);
-	if (width != screen_width || scale[0] != screen_scale[0] || scale[1] != screen_scale[1])
+	resized = width != screen_width || scale[0] != screen_scale[0] || scale[1] != screen_scale[1];
+	if (resized)
 	{
 		platform_log("screen: %ldx%d drawn at %.0fx%.0f", width, SCREEN_HEIGHT,
 			width * scale[0], SCREEN_HEIGHT * scale[1]);
@@ -3173,9 +3378,26 @@ long halo_screen_commit(void)
 			d3d8_surface_resize(&device.depth_buffer, D3DFMT_LIN_D24S8, (unsigned long)width, SCREEN_HEIGHT);
 		}
 #endif
-		/* (the entries of the old size and scale, which nothing finds now) */
-		render_targets_evict();
 	}
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	fsr_layout_choose(anti_aliasing(), &layout);
+	if (resized || previous_mode != anti_aliasing_value || was_hdr != hdr.active ||
+		memcmp(&layout, &fsr_layout, sizeof(layout)))
+	{
+		fsr_layout = layout;
+		render_targets_evict();
+#ifdef HALO_BGFX
+		if (bg_active())
+			bg_fsr_prune();
+		else
+#endif
+		if (device.gl_ready && !layout.size[_xgpu_fsr_scene][0])
+			xgpu_post_fsr_release_targets();
+	}
+#else
+	if (resized)
+		render_targets_evict();
+#endif
 	return screen_width;
 }
 
@@ -4491,6 +4713,11 @@ static BOOL render_target_stale(const struct render_target_entry *entry)
 	if (entry->kind == _render_target_plain)
 		return FALSE;
 	render_target_scale(entry->kind, scale);
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	if ((entry->kind == _render_target_secondary || entry->target.width == (unsigned long)halo_screen_width()) &&
+		fsr_target_fits(entry->kind, entry->target.scale))
+		return FALSE;
+#endif
 	return entry->target.scale[0] != scale[0] || entry->target.scale[1] != scale[1] ||
 		(entry->kind == _render_target_screen && entry->target.width != (unsigned long)halo_screen_width());
 }
@@ -7394,6 +7621,106 @@ void WINAPI D3DDevice_Clear(DWORD count, CONST D3DRECT *rectangles, DWORD flags,
 
 /* ---------- the anti-aliasing passes */
 
+#if defined(__APPLE__) && !defined(HALO_IOS)
+unsigned char halo_screen_fsr_begin(void)
+{
+	static struct xgpu_fsr_layout logged_layout;
+	int mode = anti_aliasing();
+	BOOL ready = FALSE;
+
+	if (!fsr_mode(mode))
+		return FALSE;
+	if (fsr_scene)
+		return TRUE;
+	fsr_layout_choose(mode, &fsr_layout);
+	if (!fsr_layout.supersample &&
+		!memcmp(fsr_layout.size[_xgpu_fsr_scene], fsr_layout.size[_xgpu_fsr_output],
+			sizeof(fsr_layout.size[_xgpu_fsr_scene])))
+		return FALSE;
+	fsr_scene_scale[0] = (float)fsr_layout.size[_xgpu_fsr_scene][0] / halo_screen_width();
+	fsr_scene_scale[1] = (float)fsr_layout.size[_xgpu_fsr_scene][1] / SCREEN_HEIGHT;
+#ifdef HALO_BGFX
+	if (bg_active())
+		ready = bg_fsr_prepare();
+	else
+#endif
+	if (device.gl_ready)
+	{
+		struct render_target_entry *output = render_target_get(&device.back_buffer);
+		struct render_target_entry *output_depth = render_target_get(&device.depth_buffer);
+		struct render_target_entry *scene, *scene_depth;
+
+		fsr_scene = TRUE;
+		scene = render_target_get(&device.back_buffer);
+		scene_depth = render_target_get(&device.depth_buffer);
+		if (scene && scene_depth && output && output_depth &&
+			xgpu_post_fsr_prepare(&fsr_layout, output->target.format))
+		{
+			glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_get(scene->target.texture, scene_depth->target.texture));
+			ready = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+			glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_get(output->target.texture, output_depth->target.texture));
+			ready = ready && glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+		}
+		glBindVertexArray(device.vertex_array);
+		xgpu_gl_state_invalidate();
+	}
+	if (!ready)
+	{
+		fsr_refused = TRUE;
+		platform_log("FSR 1.0: could not prepare shaders, targets or views, using %s",
+			mode == _anti_aliasing_ssaa_fsr ? "SSAA 2X" : "Off");
+	}
+	else if (memcmp(&logged_layout, &fsr_layout, sizeof(fsr_layout)))
+	{
+		const int (*sizes)[2] = fsr_layout.size;
+
+		platform_log("FSR 1.0: scene %dx%d, input %dx%d, output %dx%d%s",
+			sizes[_xgpu_fsr_scene][0], sizes[_xgpu_fsr_scene][1],
+			sizes[fsr_layout.supersample ? _xgpu_fsr_resolved : _xgpu_fsr_scene][0],
+			sizes[fsr_layout.supersample ? _xgpu_fsr_resolved : _xgpu_fsr_scene][1],
+			sizes[_xgpu_fsr_output][0], sizes[_xgpu_fsr_output][1],
+			fsr_layout.upscale ? " (EASU + RCAS)" : " (resize)");
+		logged_layout = fsr_layout;
+	}
+	fsr_scene = ready;
+	return ready;
+}
+
+void halo_screen_fsr_end(void)
+{
+	fsr_scene = fsr_composition = FALSE;
+}
+
+static void fsr_finish(short x0, short y0, short x1, short y1)
+{
+	struct render_target_entry *scene, *output;
+	struct xgpu_fsr_draw draws[FSR_MAX_DRAWS];
+	int count;
+
+	fsr_composition = TRUE;
+#ifdef HALO_BGFX
+	if (bg_active())
+	{
+		bg_fsr_finish(x0, y0, x1, y1);
+		return;
+	}
+#endif
+	scene = render_target_get(&device.back_buffer);
+	fsr_scene = FALSE;
+	output = render_target_get(&device.back_buffer);
+	count = fsr_draws(x0, y0, x1, y1, draws);
+	if (count)
+	{
+		xgpu_post_fsr(draws, count, scene->target.texture, framebuffer_get(output->target.texture, 0),
+			fsr_encoded_peak());
+		output->last_rendered = device.frame + 1;
+		output->target.written = ++render_target_write_serial;
+	}
+	glBindVertexArray(device.vertex_array);
+	xgpu_gl_state_invalidate();
+}
+#endif
+
 /* display.anti_aliasing's pass over a window's 3D view, before the HUD and
 menus are drawn over it (source/render/render.c); the window's bounds in the
 game's units of the screen */
@@ -7403,6 +7730,13 @@ void halo_screen_anti_alias(short x0, short y0, short x1, short y1)
 	GLint corners[4];
 	int mode = anti_aliasing();
 
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	if (fsr_scene)
+	{
+		fsr_finish(x0, y0, x1, y1);
+		return;
+	}
+#endif
 #ifdef HALO_BGFX
 	/* (bgfx's: passes of its own, d3d8_bgfx.inl) */
 	if (bg_active())

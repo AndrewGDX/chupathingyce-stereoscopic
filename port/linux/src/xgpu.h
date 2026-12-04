@@ -477,6 +477,46 @@ SMAA_GLSL_4 where it is NULL. bgfx's passes are made from the same text
 (d3d8_bgfx.inl) */
 char *xgpu_post_anti_alias_source(int pass, const char *smaa_language);
 
+#if defined(__APPLE__) && !defined(HALO_IOS)
+enum xgpu_fsr_pass
+{
+	_xgpu_fsr_resize,
+	_xgpu_fsr_easu,
+	_xgpu_fsr_rcas,
+	NUMBER_OF_FSR_PASSES
+};
+
+enum xgpu_fsr_target
+{
+	_xgpu_fsr_scene,
+	_xgpu_fsr_resolved,
+	_xgpu_fsr_upscaled,
+	_xgpu_fsr_output,
+	NUMBER_OF_FSR_TARGETS
+};
+
+struct xgpu_fsr_layout
+{
+	int size[NUMBER_OF_FSR_TARGETS][2];
+	BOOL supersample, upscale;
+};
+
+#define FSR_MAX_DRAWS 3
+
+struct xgpu_fsr_draw
+{
+	enum xgpu_fsr_pass pass;
+	enum xgpu_fsr_target input, output;
+	/* Origin and extent in texels, for the source and destination viewport. */
+	int source[4], destination[4];
+};
+
+char *xgpu_post_fsr_source(enum xgpu_fsr_pass pass, const char *sampler);
+BOOL xgpu_post_fsr_prepare(const struct xgpu_fsr_layout *layout, GLenum format);
+void xgpu_post_fsr_release_targets(void);
+void xgpu_post_fsr(const struct xgpu_fsr_draw *draws, int count, GLuint scene, GLuint output, float encoded_peak);
+#endif
+
 /* SMAA's area (search FALSE: 160x560, two channels) or search (64x16, one
 channel) lookup texture's texels, rows from the top (malloc'd; NULL where
 the build has no SMAA or it does not inflate) */

@@ -114,8 +114,12 @@ static const char bgpp_gbuffer_source[] =
 	"layout(location = 2) out vec4 out_normals_index;\n"
 	"void main()\n"
 	"{\n"
-	"\tfloat d = texelFetch(tex0, ivec2(gl_FragCoord.xy), 0).r;\n"
 	"\tvec2 uv = gl_FragCoord.xy / pp_size.xy;\n"
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	"\tfloat d = textureLod(tex0, uv, 0.0).r;\n"
+#else
+	"\tfloat d = texelFetch(tex0, ivec2(gl_FragCoord.xy), 0).r;\n"
+#endif
 	"\tvec2 ndc = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);\n"
 	"\tfloat z_ndc = d * 2.0 - 1.0;\n"
 	"\tfloat n = pp_clip.x, f = pp_clip.y;\n"
@@ -480,7 +484,7 @@ static BOOL bgpp_targets_fit(unsigned long width, unsigned long height, BOOL wid
 or not; FALSE when a frame has no more views */
 static BOOL bgpp_view(bgfx_frame_buffer_handle_t framebuffer, unsigned long width, unsigned long height, BOOL clear)
 {
-	if (bg.view + 2 >= BG_MAXIMUM_VIEWS)
+	if (bg.view + 2 + BG_CAPTURE_VIEWS >= bg_scene_view_limit())
 	{
 		bg_log_once("more views than a frame has");
 		return FALSE;
@@ -887,11 +891,23 @@ static void bgpp_gbuffer_make(void)
 	struct bg_target *depth;
 	float clip_from_world[16], world_from_clip[16], previous[16], clip[4], size[4];
 	int row, column;
+	BOOL scene_depth = FALSE;
 
 	if (ppgl.gbuffer_serial == ppgl.frame.frame_serial)
 		return;
 	ppgl.gbuffer_serial = ppgl.frame.frame_serial;
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	if (fsr_composition)
+	{
+		fsr_scene = TRUE;
+		scene_depth = TRUE;
+	}
+#endif
 	depth = bg_target_get(&device.depth_buffer);
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	if (scene_depth)
+		fsr_scene = FALSE;
+#endif
 	if (depth && depth->depth && depth->samples > 1 && !depth->readable && !bg_vulkan && !bg_d3d11 && !bg_gl &&
 		!bg_depth_readable)
 	{
@@ -900,7 +916,7 @@ static void bgpp_gbuffer_make(void)
 		bg_depth_readable = TRUE;
 		platform_log("OpenSauce post-processing: the multisampled depth buffer is made readable for its G-buffer");
 	}
-	if (!depth || !depth->depth || depth->pixel_width != ppgl.width || depth->pixel_height != ppgl.height ||
+	if (!depth || !depth->depth || (!scene_depth && (depth->pixel_width != ppgl.width || depth->pixel_height != ppgl.height)) ||
 		(depth->samples > 1 && !depth->readable))
 	{
 		if (!(depth && depth->samples > 1 && bg_depth_readable))
