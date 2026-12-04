@@ -260,6 +260,8 @@ SCREENS = {
                 ("MATCH TIMER:", "display.match_timer",
                  [("OFF", "off"), ("REMAINING", "remaining"), ("ELAPSED", "elapsed")],
                  "Show the time left, or the time played, in multiplayer.", None),
+                ("SUBTITLE LANGUAGE:", "audio.subtitle_language", [("OFF", "off")],
+                 "Campaign subtitles from files in the subtitles folder.", "desktop"),
             ]),
             ("hdr", "HDR SETUP", "HDR, the HDR display, tone mapping and brightness.", [
                 ("HDR:", "display.hdr", ON_OFF,

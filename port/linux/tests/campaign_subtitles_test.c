@@ -80,6 +80,7 @@ int main(int argc, char **argv)
 	fixture("strings_english.txt", "\"sound\\dialog\\lunar relay\" - \"Stand by.\\nSignal ready.\"\r\n"
 		"sound\\dialog\\backup - \"\"\n");
 	fixture("strings_japanese.txt", "sound\\dialog\\lunar relay - \"準備完了。\"");
+	fixture("strings_off.txt", "demo - \"Ignored.\"");
 	fixture("strings_bad.txt", "sound\\dialog\\lunar relay - \"\xff\"");
 	fixture("strings_dup.txt", "demo - \"First.\"\nDEMO - \"Second.\"\n");
 

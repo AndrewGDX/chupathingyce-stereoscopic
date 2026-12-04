@@ -5,9 +5,9 @@ Put your own extracted `strings_*.txt` subtitle files in `subtitles/` next to
 `~/Library/Application Support/ChupathingyCE/subtitles`. If you set
 `paths.data`, use its `subtitles/` folder.
 
-Choose **Subtitle Language** in **Delta Guide → Settings → Sound** or in the
-setup launcher's audio settings. The choices are **Off** and the languages
-whose files are present. Off is the default. You can also set
+Open **Settings → Video Setup → Interface** and scroll to **Subtitle Language**.
+The choices are **Off** and the languages whose files were present when the
+game loaded the menu assets. Off is the default. You can also set
 `subtitle_language = "ja"` in the `[audio]` section of `config.toml`.
 Changing the selection applies to subsequent dialogue. If a selected file
 is missing, invalid, or duplicated, captions stay off and the log gives the
