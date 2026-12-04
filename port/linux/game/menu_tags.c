@@ -535,6 +535,10 @@ static struct
 	boolean game_map;
 	/* a campaign map's (its pause screen's): the game stays paused */
 	boolean campaign_map;
+#ifdef HALO_CAMPAIGN_SUBTITLES
+	char subtitle_languages[MAXIMUM_STRINGS - 1][32];
+	int subtitle_language_count;
+#endif
 } build;
 
 #ifdef UI_FRAMES_FROM_CACHE
@@ -915,6 +919,24 @@ static long spinner_split(struct halo_menu_widget const *widget, boolean values,
 		strcpy(piece, own);
 		pieces[0] = piece;
 		return 1;
+	}
+#endif
+#ifdef HALO_CAMPAIGN_SUBTITLES
+	/* Interface's Subtitle Language uses one list for the labels and values. */
+	if (widget->setting && !strcmp(widget->setting, "audio.subtitle_language"))
+	{
+		for (index = 0; index < build.subtitle_language_count && count < MAXIMUM_STRINGS; index++)
+		{
+			const char *code = build.subtitle_languages[index];
+			const char *label = values ? NULL : campaign_subtitle_language_name(code);
+			char *piece = allocate((long)strlen(label ? label : code) + 1);
+
+			if (!piece)
+				break;
+			strcpy(piece, label ? label : code);
+			pieces[count++] = piece;
+		}
+		return count;
 	}
 #endif
 	if (widget->setting && !strcmp(widget->setting, "audio.device"))
@@ -1380,6 +1402,10 @@ static boolean child_left_out(struct halo_menu_child const *entry)
 	char const *name = entry->nested != HALO_MENU_NONE ? build.menus->widgets[entry->nested].name : entry->widget;
 	char const *leaf = name && strrchr(name, '/') ? strrchr(name, '/') + 1 : name;
 
+#ifndef HALO_CAMPAIGN_SUBTITLES
+	if (leaf && !strcmp(leaf, "op_subtitle_language"))
+		return TRUE;
+#endif
 	if (!leaf || strcmp(leaf, "setup_entry"))
 		return FALSE;
 	setup_left_out = build.game_map || !pc_menu_setup_offered();
@@ -3392,6 +3418,9 @@ void menu_tags_loaded(
 	}
 #endif
 	build.campaign_map = game_map && tag_loaded(UI_WIDGET_DEFINITION_TAG, SOLO_PAUSE_SCREEN) != NONE;
+#ifdef HALO_CAMPAIGN_SUBTITLES
+	build.subtitle_language_count = campaign_subtitle_languages(build.subtitle_languages, MAXIMUM_STRINGS - 1);
+#endif
 	widget_count = menus->widget_count;
 	build.widget_tags = malloc((widget_count + 1) * sizeof(long));
 	build.text_tags = malloc((widget_count + 1) * sizeof(long));

@@ -94,7 +94,7 @@ A few people look for most:
 | `lua.twiddlings` | `true` (the default) lets those scripts read and change the game's memory, translated from Halo PC's addresses. `false` makes every read 0 and refuses every write. Desktop only. |
 | `audio.volume`, `audio.music_volume`, `audio.effects_volume` | Volumes, from 0.0 to 1.0. |
 | `audio.loudness` | `"xbox"` (the default) plays sound at the original Xbox's level, half of the mix; `"louder"` plays it 6 dB louder, as before 0.9.2. An older settings file is asked once. Audio Setup and the Delta Guide's SETTINGS: Loudness. |
-| `audio.subtitle_language` | Campaign subtitle language. Defaults to `"off"`. [User-supplied subtitle files](subtitles.md) appear in the Sound settings on 64-bit desktop builds. |
+| `audio.subtitle_language` | Campaign subtitle language. Defaults to `"off"`. [User-supplied subtitle files](subtitles.md) appear under Video Setup → Interface on 64-bit desktop builds. |
 | `audio.device` | The output the sound plays on, by name (Audio Setup lists them); `"default"` follows the system's default output. |
 | `audio.channels` | `"auto"` follows your output (5.1 on a 6-channel device, 7.1 on 8, else stereo); `"stereo"`, `"5.1"` or `"7.1"` set it. Desktop only; read at start. |
 | `audio.hrtf` | Headphone 3D sound: 3D sounds through the Xbox's own HRTF, as measured on an Xbox (a sound behind or above you is told from one ahead). `"on"` (the default), `"off"` (for speakers, if it sounds odd), or `"auto"` (on when the output's name says headphones). Stereo output only. |

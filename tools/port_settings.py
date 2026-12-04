@@ -258,6 +258,8 @@ SCREENS = {
                 ("FOLLOW CAMERA:", "display.follow_camera",
                  [("OFF", "off"), ("LONG WAITS", "long_waits"), ("ALWAYS", "always")],
                  "While dead, follow a player's view,\nif the host allows it.", None),
+                ("SUBTITLE LANGUAGE:", "audio.subtitle_language", [("OFF", "off")],
+                 "Campaign subtitles from files in the subtitles folder.", "desktop"),
             ]),
             ("hdr", "HDR SETUP", "HDR, the HDR display, tone mapping and brightness.", [
                 ("HDR:", "display.hdr", ON_OFF,

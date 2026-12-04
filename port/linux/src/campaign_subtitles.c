@@ -31,8 +31,8 @@ struct language_file
 
 static const struct language_file export_names[] =
 {
-	{ "chinese", "zh-tw", "CHINESE (TRADITIONAL)" },
-	{ "chinese_simplified", "zh-cn", "CHINESE (SIMPLIFIED)" },
+	{ "chinese", "zh-tw", "CHINESE (TRAD.)" },
+	{ "chinese_simplified", "zh-cn", "CHINESE (SIMP.)" },
 	{ "english", "en", "ENGLISH" },
 	{ "french", "fr", "FRENCH" },
 	{ "german", "de", "GERMAN" },
@@ -41,7 +41,7 @@ static const struct language_file export_names[] =
 	{ "korean", "ko", "KOREAN" },
 	{ "portuguese", "pt", "PORTUGUESE" },
 	{ "spanish", "es", "SPANISH" },
-	{ "spanish_latam", "es-419", "SPANISH (LATIN AMERICA)" }
+	{ "spanish_latam", "es-419", "SPANISH (LATAM)" }
 };
 
 struct entry
@@ -80,7 +80,7 @@ static int language_code(const char *file, char code[32])
 		}
 	}
 	/* Additional languages may use their lowercase language code. */
-	return code[0] != '-' && code[length - 1] != '-' &&
+	return strcmp(code, "off") && code[0] != '-' && code[length - 1] != '-' &&
 		strspn(code, "abcdefghijklmnopqrstuvwxyz0123456789-") == length;
 }
 
@@ -143,24 +143,12 @@ const char *campaign_subtitle_language_name(const char *code)
 
 int campaign_subtitle_languages(char codes[][32], int capacity)
 {
-	static char cache[47][32];
-	static int count;
-	static Uint64 refresh_at;
-	Uint64 now = SDL_GetTicks();
+	struct discovery result = { codes, 0, capacity, NULL, NULL };
 
-	if (!refresh_at || now >= refresh_at)
-	{
-		struct discovery result = { cache, 0, SDL_arraysize(cache), NULL, NULL };
-
-		subtitle_folder();
-		SDL_EnumerateDirectory(folder, discover, &result);
-		qsort(cache, result.count, sizeof(*cache), compare_strings);
-		count = result.count;
-		refresh_at = now + 1000;
-	}
-	capacity = SDL_min(capacity, count);
-	memcpy(codes, cache, (size_t)capacity * sizeof(*codes));
-	return capacity;
+	subtitle_folder();
+	SDL_EnumerateDirectory(folder, discover, &result);
+	qsort(codes, result.count, sizeof(*codes), compare_strings);
+	return result.count;
 }
 
 static int normalize_key(char key[MAX_PATH_KEY], const char *source, size_t length)

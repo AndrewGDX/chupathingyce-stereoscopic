@@ -1112,7 +1112,7 @@ static const struct config_setting config_settings[] =
 		"\"default\" follows the system's output." },
 #ifdef HALO_CAMPAIGN_SUBTITLES
 	{ "audio.subtitle_language", _config_string, "\"off\"", NULL, _environment_value, _platform_desktop,
-		"Campaign subtitles. Choose an installed language in Audio settings, or \"off\". See docs/subtitles.md." },
+		"Campaign subtitles. Choose an installed language in Interface settings, or \"off\". See docs/subtitles.md." },
 #endif
 	{ "audio.channels", _config_string, "\"auto\"", "HALO_AUDIO_CHANNELS", _environment_value, _platform_desktop,
 		"\"stereo\", \"5.1\" or \"7.1\". Surround works like the Xbox's Dolby\n"
