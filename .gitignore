@@ -49,3 +49,6 @@ maps_mcc/
 # each game's data folder (port/linux/game/game_assets.h), when a run makes
 # one at the top of the tree
 /assets_*/
+
+# User-supplied campaign subtitle exports and fonts
+/subtitles/

@@ -9,6 +9,8 @@ posix_*: the 64-bit build copies every other header for the game's side).
 #ifndef __UI_FONT_H
 #define __UI_FONT_H
 
+#include "../include/campaign_subtitles.h"
+
 enum
 {
 	POSIX_UI_FONT_REGULAR,
@@ -38,7 +40,13 @@ enum
 	POSIX_UI_FONT_STEAM_CONTROLLER,
 	POSIX_UI_FONT_WIIU,
 
+	POSIX_UI_FONT_BUILTIN_COUNT,
+#ifdef HALO_CAMPAIGN_SUBTITLES
+	POSIX_UI_FONT_SUBTITLE = POSIX_UI_FONT_BUILTIN_COUNT,
 	POSIX_UI_FONT_COUNT
+#else
+	POSIX_UI_FONT_COUNT = POSIX_UI_FONT_BUILTIN_COUNT
+#endif
 };
 
 /* a font's ascent and descent (both positive) at a pixel height; 0 if it

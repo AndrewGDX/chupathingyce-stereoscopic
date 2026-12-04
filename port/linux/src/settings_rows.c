@@ -22,6 +22,7 @@ a preset of its own the same way (config_lighting_shown).
 #include "steam_client_bridge.h"
 #include "workshop_decisions.h"
 #include "port_config.h"
+#include "campaign_subtitles.h"
 #ifdef HALO_PORT_MODERN_LIGHTING
 #include "modern_lighting.h"
 #endif
@@ -65,6 +66,9 @@ enum
 	/* display.preset (Xbox, Chupathingy, Performance) and display.lighting
 	(Xbox, Enhanced, Max): CUSTOM shown once a setting it sets is the
 	player's own */
+#ifdef HALO_CAMPAIGN_SUBTITLES
+	_kind_subtitle_language,
+#endif
 	_kind_preset,
 	/* Steam's link (steam_link_*): the Steam name, or NOT LINKED; a change
 	opens the Guide's Workshop on its link row (LINK's QR, UNLINK) */
@@ -429,6 +433,9 @@ static const struct settings_row settings_rows[] =
 #ifdef HALO_LAUNCHER
 	{ _in_audio, "OUTPUT", "audio.device", _kind_audio_devices, NULL, NULL, 1, 0 },
 #endif
+#ifdef HALO_CAMPAIGN_SUBTITLES
+	{ _in_audio, "SUBTITLE LANGUAGE", "audio.subtitle_language", _kind_subtitle_language, NULL, NULL, 0, 0 },
+#endif
 	{ _in_audio, "SPEAKERS", "audio.channels", _kind_choices, channels_choices, NULL, 1, 0 },
 	{ _in_audio | _in_guide, "LOUDNESS", "audio.loudness", _kind_words, NULL, NULL, 0, 0 },
 	{ _in_audio, "3D AUDIO", "audio.spatial", _kind_choices, audio_spatial_choices, audio_spatial_names, 0, 0 },
@@ -689,6 +696,18 @@ static void values_of(const struct settings_row *row, struct values *values)
 		}
 		break;
 	}
+#ifdef HALO_CAMPAIGN_SUBTITLES
+	case _kind_subtitle_language:
+	{
+		char codes[MAXIMUM_VALUES - 1][32];
+		int count = campaign_subtitle_languages(codes, MAXIMUM_VALUES - 1);
+
+		values_add(values, "off", "OFF");
+		for (index = 0; index < count; ++index)
+			values_add(values, codes[index], campaign_subtitle_language_name(codes[index]));
+		break;
+	}
+#endif
 	case _kind_choices:
 	case _kind_hdr:
 		for (index = 0; row->choices[index]; index++)
@@ -1045,6 +1064,9 @@ static const char *const display_lines[] =
 };
 static const char *const sound_lines[] =
 {
+#ifdef HALO_CAMPAIGN_SUBTITLES
+	"audio.subtitle_language",
+#endif
 	"audio.hit_sounds",
 	"#VOICE", "audio.voice_chat", "audio.voice_channel", "audio.voice_positional", "display.voice_speakers",
 	"#VOLUME", "audio.voice_volume", "audio.voice_volume_party", "audio.voice_volume_team",
@@ -1311,6 +1333,13 @@ void settings_row_value(const struct settings_row *row, char *text, int size)
 			return;
 		}
 	}
+#ifdef HALO_CAMPAIGN_SUBTITLES
+	if (row->kind == _kind_subtitle_language)
+	{
+		snprintf(text, (size_t)size, "UNAVAILABLE");
+		return;
+	}
+#endif
 	/* (display.menus' retired "gearbox" and "pc" are the Xbox's) */
 	if (!strcmp(row->key, "display.menus") && (same(value, "gearbox") || same(value, "pc")))
 	{

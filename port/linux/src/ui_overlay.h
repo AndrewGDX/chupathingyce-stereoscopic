@@ -16,6 +16,8 @@ rewrites their long) and the platform's both call it.
 #ifndef __UI_OVERLAY_H
 #define __UI_OVERLAY_H
 
+#include "campaign_subtitles.h"
+
 enum
 {
 	UI_FONT_REGULAR,
@@ -30,6 +32,9 @@ enum
 	UI_FONT_MENU,
 	UI_FONT_MENU_SMALL,
 	UI_FONT_TITLE,
+#ifdef HALO_CAMPAIGN_SUBTITLES
+	UI_FONT_SUBTITLE,
+#endif
 };
 
 enum
@@ -92,6 +97,9 @@ centred in the font tag's cell from cell_left, cell_width wide, on the
 baseline */
 void ui_overlay_tag_glyph(int large, unsigned int codepoint, float unit_scale, float unit_width, float cell_left,
 	float cell_width, float baseline, unsigned int color);
+#ifdef HALO_CAMPAIGN_SUBTITLES
+void ui_overlay_subtitle_font(const char *folder, const char *language);
+#endif
 float ui_overlay_text_width(int font, float size, const char *text);
 /* text as a font shows it: the characters neither it nor Noto Sans Bold
 has (Chinese, Japanese and Korean, among others) left out, as they are
