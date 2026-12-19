@@ -352,8 +352,14 @@ static const char *const anti_aliasing_choices[] = { "off", "fxaa", "msaa2x", "m
 static const char *const anti_aliasing_names[] = { "OFF", "FXAA", "MSAA 2X", "MSAA 4X", NULL };
 #else
 static const char *const anti_aliasing_choices[] = { "off", "fxaa", "smaa", "ssaa2x", "msaa2x", "msaa4x", "msaa8x",
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	"fsr", "ssaa2x_fsr",
+#endif
 	NULL };
 static const char *const anti_aliasing_names[] = { "OFF", "FXAA", "SMAA", "SSAA 2X", "MSAA 2X", "MSAA 4X", "MSAA 8X",
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	"FSR", "SSAA 2X + FSR",
+#endif
 	NULL };
 #endif
 
@@ -2209,6 +2215,7 @@ static const struct
 {
 	/* (the setup screen's own rows that aren't settings rows, and the
 	settings a row of two sets) */
+	{ "audio.subtitle_language", "Interface lists the installed subtitle languages" },
 	{ "launcher.mode", "home: PLAY's START WITH" },
 	{ "paths.data", "home: PATHS' GAME DATA" },
 	{ "tuning.present_mode", "home: V-SYNC's ADAPTIVE" },
