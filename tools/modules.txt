@@ -445,6 +445,7 @@ port/linux/src/browser.c                                            online-core 
 port/linux/src/browser_ping.c                                       online-core       platform
 port/linux/src/build_identity.c                                     services          platform        version
 port/linux/src/cabinet.c                                            content           platform
+port/linux/src/campaign_subtitles.c                                 ui                platform
 port/linux/src/capture.c                                            services          platform        stb-beside
 port/linux/src/capture_clips.c                                      services          platform        movies
 port/linux/src/capture_clips_vaapi.c                                services          platform        vaapi
