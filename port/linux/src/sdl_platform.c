@@ -1527,6 +1527,65 @@ static void platform_window_size_setting(long *width, long *height)
 	}
 }
 
+/* Choose the same display for the initial render size and the window.
+Once the window exists, follow it normally, including moves and unplugging. */
+static SDL_DisplayID platform_start_display(void)
+{
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	int count = 0;
+	SDL_DisplayID *displays = SDL_GetDisplays(&count);
+	SDL_DisplayID glasses = 0;
+
+	for (int i = 0; displays && i < count; i++)
+	{
+		const char *name = SDL_GetDisplayName(displays[i]);
+
+		if (name && SDL_strncasecmp(name, "XREAL", 5) == 0)
+		{
+			glasses = displays[i];
+			break;
+		}
+	}
+	SDL_free(displays);
+	if (glasses)
+		return glasses;
+#endif
+	return SDL_GetPrimaryDisplay();
+}
+
+#if defined(__APPLE__) && !defined(HALO_IOS)
+static SDL_Window *macos_game_window(const char *title, int width, int height, SDL_WindowFlags flags)
+{
+	SDL_DisplayID display = platform_start_display();
+
+	if (display && display != SDL_GetPrimaryDisplay())
+	{
+		SDL_PropertiesID options = SDL_CreateProperties();
+		SDL_Window *window = NULL;
+		int position = SDL_WINDOWPOS_CENTERED_DISPLAY(display);
+
+		if (options && SDL_SetStringProperty(options, SDL_PROP_WINDOW_CREATE_TITLE_STRING, title) &&
+			SDL_SetNumberProperty(options, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, width) &&
+			SDL_SetNumberProperty(options, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, height) &&
+			SDL_SetNumberProperty(options, SDL_PROP_WINDOW_CREATE_FLAGS_NUMBER, flags) &&
+			SDL_SetNumberProperty(options, SDL_PROP_WINDOW_CREATE_X_NUMBER, position) &&
+			SDL_SetNumberProperty(options, SDL_PROP_WINDOW_CREATE_Y_NUMBER, position))
+			window = SDL_CreateWindowWithProperties(options);
+		SDL_DestroyProperties(options);
+		if (window)
+		{
+			const SDL_DisplayMode *mode = SDL_GetCurrentDisplayMode(display);
+
+			platform_log("video: requested %s at %.2f Hz", SDL_GetDisplayName(display),
+				mode ? (double)mode->refresh_rate : 0.0);
+			return window;
+		}
+		platform_log("video: could not open on XREAL (%s), trying the default display", SDL_GetError());
+	}
+	return SDL_CreateWindow(title, width, height, flags);
+}
+#endif
+
 /* a display's own size in pixels (its desktop mode) */
 static BOOL platform_display_size(SDL_DisplayID display, long *width, long *height)
 {
@@ -1775,7 +1834,7 @@ BOOL platform_screen_mode(long *width, long *height)
 			return FALSE;
 		fullscreen = platform_fullscreen_setting();
 		platform_window_size_setting(width, height);
-		if (fullscreen && !platform_display_size(SDL_GetPrimaryDisplay(), width, height))
+		if (fullscreen && !platform_display_size(platform_start_display(), width, height))
 			return FALSE;
 	}
 	/* (fullscreen's display is at the resolution already, where it has that
@@ -1819,7 +1878,7 @@ int platform_display_native_size(long *width, long *height)
 		return 0;
 	display = platform_window ? SDL_GetDisplayForWindow(platform_window) : 0;
 	if (!display)
-		display = SDL_GetPrimaryDisplay();
+		display = platform_start_display();
 	return platform_display_size(display, width, height) ? 1 : 0;
 }
 
@@ -1834,7 +1893,7 @@ int platform_display_resolutions(long *widths, long *heights, int maximum)
 		return 0;
 	display = platform_window ? SDL_GetDisplayForWindow(platform_window) : 0;
 	if (!display)
-		display = SDL_GetPrimaryDisplay();
+		display = platform_start_display();
 	if (!platform_display_size(display, &display_width, &display_height))
 		return 0;
 	modes = SDL_GetFullscreenDisplayModes(display, &mode_count);
@@ -1922,7 +1981,7 @@ int platform_window_sizes(long *widths, long *heights, int maximum)
 		return 0;
 	display = platform_window ? SDL_GetDisplayForWindow(platform_window) : 0;
 	if (!display)
-		display = SDL_GetPrimaryDisplay();
+		display = platform_start_display();
 	/* (in the window's units, as display.window_size is: points where the
 	display is scaled) */
 	if (!display || !SDL_GetDisplayBounds(display, &bounds))
@@ -2772,7 +2831,11 @@ BOOL platform_video_initialize(unsigned long width, unsigned long height)
 	(void)width;
 	(void)height;
 	platform_window_size_setting(&platform_window_width, &platform_window_height);
+#if defined(__APPLE__) && !defined(HALO_IOS)
+	platform_window = macos_game_window(title, (int)platform_window_width, (int)platform_window_height,
+#else
 	platform_window = SDL_CreateWindow(title, (int)platform_window_width, (int)platform_window_height,
+#endif
 #if defined(HALO_BGFX) && defined(__APPLE__)
 		(xgpu_bgfx ? SDL_WINDOW_METAL : SDL_WINDOW_OPENGL) |
 		SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |

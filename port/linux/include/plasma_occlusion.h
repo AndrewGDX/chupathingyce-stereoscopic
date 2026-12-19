@@ -7,6 +7,10 @@ struct plasma_occlusion_uniforms { int enabled; };
 static __inline void plasma_occlusion_model_initialize(unsigned long program, struct plasma_occlusion_uniforms *uniforms) { (void)program; uniforms->enabled = -1; }
 static __inline void plasma_occlusion_bind_model(struct plasma_occlusion_uniforms *uniforms) { (void)uniforms; }
 #else
+#if defined(__APPLE__) && defined(HALO_STEREOSCOPY) && !defined(HALO_IOS)
+#define HALO_METAL_STEREO_LIGHTS
+void plasma_occlusion_metal_pair(void);
+#endif
 void plasma_occlusion_reset(void);
 void plasma_occlusion_window(void);
 void plasma_occlusion_submit(long light, long rasterizer_index);

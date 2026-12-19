@@ -56,6 +56,14 @@ treats an Xbox address as a pointer, or the reverse, does not compile.
 
 ## macOS
 
+- The game opens on a connected XREAL display. Without one it uses the
+  usual display. Moving the window still changes the active display.
+- On Intel Macs, starting with stereo enabled and `display.renderer = "bgfx"`
+  runs Metal submission on a separate thread. Set `HALO_BGFX_RENDER_THREAD=0`
+  to compare single-threaded submission. To measure campaign frame times,
+  set `HALO_FRAME_TIMES` to an output file. Compare the same map and time
+  window with the same settings. The file measures game frames and cannot
+  tell whether the display showed every frame.
 - **FidelityFX Super Resolution 1.0** is available in Video → Anti-Aliasing
   with OpenGL and Metal. **FSR** renders the 3D view at two thirds of the
   native output width and height. **SSAA 2X + FSR** renders at twice that

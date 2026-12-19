@@ -4,6 +4,17 @@
    The field
    is approximate within one cell of an edge; this is not a shadow renderer. */
 #include "plasma_occlusion.h"
+#ifdef HALO_METAL_STEREO_LIGHTS
+#include "rasterizer/stereoscopy.h"
+
+/* Only Metal starts a pair. Other renderers leave the serial at zero. */
+static unsigned long metal_pair;
+
+void plasma_occlusion_metal_pair(void)
+{
+	metal_pair++;
+}
+#endif
 #if defined(__SSE2__)
 #include <emmintrin.h>
 #endif
@@ -35,6 +46,11 @@ static struct occlusion_field
 	long identity;
 	unsigned long used, updated, window, admitted, traced;
 	unsigned long scene_revision;
+#ifdef HALO_METAL_STEREO_LIGHTS
+	unsigned long left_pair, left_revision;
+	long left_ignore;
+	int left_resolution, left_vehicles;
+#endif
 	struct plasma_collision_scene scene;
 	int fading, texture_mask;
 	real admission;
@@ -435,6 +451,33 @@ static __attribute__((noinline)) struct occlusion_field *update_field(struct occ
 	   Keep the established shield/projectile/vehicle grids and 16^3 filtered
 	   output unchanged. A prong's 0.6-unit extent needs 96 rays, not 1536. */
 	resolution = plasma_lighting_prong_cone(rasterizer_index, axis, origin, &radius) ? 4 : OCC_SIZE;
+#ifdef HALO_METAL_STEREO_LIGHTS
+	/* Visibility is in world space. Use one instant for matching lights
+	   in both eyes, including the fade and its uploaded volume. Still
+	   check the collision snapshot and view-dependent light parameters.
+	   field_texture independently checks the direction of the cone. */
+	if (metal_pair && halo_stereo_eye)
+	{
+		long ignore = covenant_emitter_lighting_occlusion_ignore(field->identity);
+
+		if (halo_stereo_eye == 2 && field->valid && metal_pair == field->left_pair &&
+			field->left_revision == scene_revision && field->left_vehicles == vehicles &&
+			field->left_ignore == ignore && field->left_resolution == resolution &&
+			field->radius == light->radius && field->specular == specular &&
+			field->center[0] == light->position.x && field->center[1] == light->position.y &&
+			field->center[2] == light->position.z)
+		{
+			field->window = current_window;
+			field->texture_mask &= 7;
+			return field;
+		}
+		field->left_pair = halo_stereo_eye == 1 ? metal_pair : 0;
+		field->left_revision = scene_revision;
+		field->left_vehicles = vehicles;
+		field->left_ignore = ignore;
+		field->left_resolution = resolution;
+	}
+#endif
 	/* Cache collision depths briefly, but project and fade at every rendered pose.
 	   Exact stationary poses can retain depths while all collision inputs are
 	   unchanged. Geometry changes follow the existing 12 ms trace cadence;
